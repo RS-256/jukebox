@@ -8,5 +8,7 @@
   "jukebox.command.record.not_recording": "Not recording",
   "jukebox.command.record.invalid_name": "Invalid name: %s",
   "jukebox.command.record.exists": "%s already exists",
-  "jukebox.command.record.failed": "Could not write the recording: %s"
+  "jukebox.command.record.failed": "Could not write the recording: %s",
+  "jukebox.command.record.listener_added": "Added you as listener %s",
+  "jukebox.command.record.no_listeners": "No listener: sounds are still recorded, but no listener poses"
 }

@@ -4,6 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -13,7 +14,10 @@ import java.util.regex.Pattern;
  * when the next recording ends. Keeps the order of registration.
  */
 public final class ListenerRegistry {
-    private static final Pattern ID = Pattern.compile("[a-z0-9_.-]{1,64}");
+    private static final int MAX_ID_LENGTH = 64;
+    private static final int MAX_ID_NUMBER = 9999;
+    private static final Pattern ID = Pattern.compile("[a-z0-9_.-]{1," + MAX_ID_LENGTH + "}");
+    private static final Pattern INVALID_ID_CHARACTER = Pattern.compile("[^a-z0-9_.-]");
     /** {@code camera} is kept for the client recording's camera listener. */
     private static final Set<String> RESERVED_IDS = Set.of("camera");
 
@@ -22,6 +26,33 @@ public final class ListenerRegistry {
     /** {@code [a-z0-9_.-]{1,64}} and not reserved. */
     public static boolean isValidId(String id) {
         return ID.matcher(id).matches() && !RESERVED_IDS.contains(id);
+    }
+
+    /**
+     * A valid id that is not registered yet, made from {@code name}: lowercased, other characters replaced
+     * by {@code _}, then {@code -2}, {@code -3}... appended while it is taken or reserved.
+     *
+     * @throws IllegalStateException if every number up to {@link #MAX_ID_NUMBER} is taken. <- Does that situation even exist? w
+     */
+    public String uniqueId(String name) {
+        String base = INVALID_ID_CHARACTER.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("_");
+        if (base.isEmpty()) {
+            base = "listener";
+        }
+        if (base.length() > MAX_ID_LENGTH) {
+            base = base.substring(0, MAX_ID_LENGTH);
+        }
+        if (isValidId(base) && !this.listeners.containsKey(base)) {
+            return base;
+        }
+        for (int number = 2; number <= MAX_ID_NUMBER; number++) {
+            String suffix = "-" + number;
+            String id = base.substring(0, Math.min(base.length(), MAX_ID_LENGTH - suffix.length())) + suffix;
+            if (isValidId(id) && !this.listeners.containsKey(id)) {
+                return id;
+            }
+        }
+        throw new IllegalStateException("no free listener id for: " + name);
     }
 
     /**
@@ -41,6 +72,10 @@ public final class ListenerRegistry {
     /** @return false if nothing was registered as {@code id} */
     public boolean remove(String id) {
         return this.listeners.remove(id) != null;
+    }
+
+    public boolean contains(ListenerDefinition definition) {
+        return this.listeners.containsValue(definition);
     }
 
     public @Nullable ListenerDefinition get(String id) {

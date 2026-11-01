@@ -3,8 +3,12 @@ package net.rs256.jukebox.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerPlayer;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.listener.ListenerDefinition;
+import net.rs256.jukebox.listener.ListenerRegistry;
 import net.rs256.jukebox.server.ServerRecorder;
 import org.jspecify.annotations.Nullable;
 
@@ -67,7 +71,29 @@ public final class JukeboxCommand {
         }
         String started = name;
         source.sendSuccess(() -> Messages.translatable("jukebox.command.record.start", started), true);
+        addRecordingPlayer(source, recorder.listeners());
         return 1;
+    }
+
+    /**
+     * Adds the player who started the recording as a {@code player} listener unless one already follows them.
+     * Without a player, warns when there is no listener at all; the sounds are recorded anyway.
+     */
+    private static void addRecordingPlayer(CommandSourceStack source, ListenerRegistry listeners) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            if (listeners.listeners().isEmpty()) {
+                source.sendSystemMessage(Messages.translatable("jukebox.command.record.no_listeners").withStyle(ChatFormatting.YELLOW));
+            }
+            return;
+        }
+        ListenerDefinition definition = new ListenerDefinition.Player(player.getUUID());
+        if (listeners.contains(definition)) {
+            return;
+        }
+        String id = listeners.uniqueId(player.getGameProfile().name());
+        listeners.add(id, definition);
+        source.sendSuccess(() -> Messages.translatable("jukebox.command.record.listener_added", id), false);
     }
 
     private static int stop(CommandSourceStack source) {

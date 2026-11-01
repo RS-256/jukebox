@@ -6,3 +6,4 @@
 - Sounds played by the world (blocks, entities, noteblocks, ...) are recorded with their raw pos, volume, pitch and random seed, even when no player is in range.
 - Sounds sent to players directly (`/playsound`, raid horn, other mods) are recorded once per sound with the receiving players as `targets`; `/playsound` keeps its raw position, volume and `minVolume`.
 - `/stopsound` is recorded as a `stop` event with its sound, category and receiving players, in order with the sounds around it.
+- The player who runs `/jukebox record start` is added as a listener (id from their name), and their eye position and facing are recorded as `listener` events whenever they move or turn. Listeners are dropped when the recording ends. Started without a player and without listeners, a warning is shown and the sounds are still recorded.
