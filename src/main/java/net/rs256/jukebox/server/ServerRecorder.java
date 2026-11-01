@@ -6,14 +6,18 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.LevelResource;
 import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.DiscWriter;
 import net.rs256.jukebox.disc.Header;
 import net.rs256.jukebox.disc.JukeboxEvent;
+import net.rs256.jukebox.listener.ListenerRegistry;
+import net.rs256.jukebox.listener.ListenerSampler;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -24,10 +28,12 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.UUID;
 
 /**
  * Starts and ends server recordings. A recording streams into {@code <discDir>/.<name>.recording/}
  * and becomes {@code <discDir>/<name>.disc} on {@link #stop()}. One recording at a time per server.
+ * Listeners are flash scope: they are dropped when the next recording ends, whether saved, canceled or failed.
  */
 public final class ServerRecorder {
     public static final String DISC_EXTENSION = ".disc";
@@ -39,11 +45,12 @@ public final class ServerRecorder {
     public record Status(String name, Instant started, int ticks) {
     }
 
-    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, Instant started) {
+    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Instant started) {
     }
 
     private final MinecraftServer server;
     private final Path discDir;
+    private final ListenerRegistry listeners = new ListenerRegistry();
     private @Nullable Recording recording;
 
     private ServerRecorder(MinecraftServer server) {
@@ -72,6 +79,10 @@ public final class ServerRecorder {
             throw new IllegalStateException("no server is running");
         }
         return instance;
+    }
+
+    public ListenerRegistry listeners() {
+        return this.listeners;
     }
 
     public boolean isRecording() {
@@ -168,7 +179,7 @@ public final class ServerRecorder {
         TickClock clock = new TickClock(this.server.tickRateManager());
         writer.beginTick(clock.tick());
         writer.add(clock.initialEvent());
-        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), started);
+        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(ListenerSampler.Thresholds.DEFAULT), started);
         JukeboxMod.LOGGER.info("Started recording {}", name);
         return new Status(name, started, clock.tick());
     }
@@ -181,6 +192,8 @@ public final class ServerRecorder {
     public Path stop() throws IOException {
         Recording recording = this.take();
         recording.packetRecorder().flush();
+        this.sampleListeners(recording);
+        this.listeners.clear();
         recording.writer().endTick();
         Header header = recording.writer().finish(recording.clock().tick());
         DiscContainer.pack(recording.recordingDir(), header, recording.disc(), DiscContainer.Codec.DEFLATE);
@@ -196,6 +209,7 @@ public final class ServerRecorder {
      */
     public String cancel() throws IOException {
         Recording recording = this.take();
+        this.listeners.clear();
         recording.writer().close();
         DiscContainer.deleteRecording(recording.recordingDir());
         JukeboxMod.LOGGER.info("Cancelled recording {}", recording.name());
@@ -203,8 +217,9 @@ public final class ServerRecorder {
     }
 
     /**
-     * Writes the merged packet sounds and tick rate changes, then closes the jukebox tick if game elements
-     * ran. While frozen the tick stays open, so everything that happens during a freeze lands on the same tick.
+     * Writes the merged packet sounds and tick rate changes, then samples the listeners and closes the jukebox
+     * tick if game elements ran. While frozen the tick stays open, so everything that happens during a freeze
+     * lands on the same tick and the listeners are sampled once, when it closes.
      */
     private void onEndTick() {
         if (this.recording == null) {
@@ -219,12 +234,14 @@ public final class ServerRecorder {
                 writer.add(timing);
             }
             if (clock.advance()) {
+                this.sampleListeners(this.recording);
                 writer.endTick();
                 writer.beginTick(clock.tick());
             }
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Recording {} failed; its .recording/ is left as it is", this.recording.name(), e);
             this.recording = null;
+            this.listeners.clear();
             try {
                 writer.close();
             } catch (IOException closeFailure) {
@@ -243,6 +260,26 @@ public final class ServerRecorder {
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Could not save the recording on shutdown", e);
         }
+    }
+
+    private void sampleListeners(Recording recording) throws IOException {
+        for (JukeboxEvent.ListenerEvent event : recording.listenerSampler().sample(this.listeners.listeners(), this::findPlayer)) {
+            recording.writer().add(event);
+        }
+    }
+
+    private ListenerSampler.@Nullable Pose findPlayer(UUID uuid) {
+        ServerPlayer player = this.server.getPlayerList().getPlayer(uuid);
+        if (player == null) {
+            return null;
+        }
+        Vec3 eye = player.getEyePosition();
+        return new ListenerSampler.Pose(
+                player.level().dimension().identifier().toString(),
+                eye.x, eye.y, eye.z,
+                player.getYRot(),
+                player.getXRot()
+        );
     }
 
     private Recording take() {
