@@ -10,5 +10,21 @@
   "jukebox.command.record.exists": "%s already exists",
   "jukebox.command.record.failed": "Could not write the recording: %s",
   "jukebox.command.record.listener_added": "Added you as listener %s",
-  "jukebox.command.record.no_listeners": "No listener: sounds are still recorded, but no listener poses"
+  "jukebox.command.record.no_listeners": "No listener: sounds are still recorded, but no listener poses",
+  "jukebox.command.listener.list.empty": "No listeners",
+  "jukebox.command.listener.list.entry": "%s: %s, %s",
+  "jukebox.command.listener.info.player": "%s: player %s (%s), %s",
+  "jukebox.command.listener.info.pos": "%s: pos %s, rotation %s, in %s, %s",
+  "jukebox.command.listener.offline": "offline",
+  "jukebox.command.listener.state.enabled": "enabled",
+  "jukebox.command.listener.state.disabled": "disabled",
+  "jukebox.command.listener.added": "Added listener %s",
+  "jukebox.command.listener.removed": "Removed listener %s",
+  "jukebox.command.listener.enabled": "Enabled listener %s",
+  "jukebox.command.listener.disabled": "Disabled listener %s",
+  "jukebox.command.listener.moved": "Moved listener %s",
+  "jukebox.command.listener.unknown": "Unknown listener: %s",
+  "jukebox.command.listener.exists": "Listener %s already exists",
+  "jukebox.command.listener.invalid_id": "Invalid listener id: %s (a-z, 0-9, _ . - up to 64 characters; camera is reserved)",
+  "jukebox.command.listener.not_position": "Listener %s does not have a fixed position"
 }

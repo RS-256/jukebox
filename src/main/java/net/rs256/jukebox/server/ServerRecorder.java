@@ -263,7 +263,7 @@ public final class ServerRecorder {
     }
 
     private void sampleListeners(Recording recording) throws IOException {
-        for (JukeboxEvent.ListenerEvent event : recording.listenerSampler().sample(this.listeners.listeners(), this::findPlayer)) {
+        for (JukeboxEvent.ListenerEvent event : recording.listenerSampler().sample(this.listeners.enabledListeners(), this::findPlayer)) {
             recording.writer().add(event);
         }
     }

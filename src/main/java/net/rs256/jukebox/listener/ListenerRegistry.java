@@ -3,6 +3,7 @@ package net.rs256.jukebox.listener;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +23,7 @@ public final class ListenerRegistry {
     private static final Set<String> RESERVED_IDS = Set.of("camera");
 
     private final Map<String, ListenerDefinition> listeners = new LinkedHashMap<>();
+    private final Set<String> disabled = new HashSet<>();
 
     /** {@code [a-z0-9_.-]{1,64}} and not reserved. */
     public static boolean isValidId(String id) {
@@ -71,7 +73,33 @@ public final class ListenerRegistry {
 
     /** @return false if nothing was registered as {@code id} */
     public boolean remove(String id) {
+        this.disabled.remove(id);
         return this.listeners.remove(id) != null;
+    }
+
+    /**
+     * Keeps the position in the order and whether it is enabled.
+     * @return false if nothing was registered as {@code id}
+     */
+    public boolean replace(String id, ListenerDefinition definition) {
+        return this.listeners.replace(id, definition) != null;
+    }
+
+    /** @return false if nothing was registered as {@code id} */
+    public boolean toggleEnabled(String id, boolean enabled) {
+        if (!this.listeners.containsKey(id)) {
+            return false;
+        }
+        if (enabled) {
+            this.disabled.remove(id);
+        } else {
+            this.disabled.add(id);
+        }
+        return true;
+    }
+
+    public boolean isEnabled(String id) {
+        return this.listeners.containsKey(id) && !this.disabled.contains(id);
     }
 
     public boolean contains(ListenerDefinition definition) {
@@ -87,7 +115,15 @@ public final class ListenerRegistry {
         return Collections.unmodifiableMap(this.listeners);
     }
 
+    /** A copy without the disabled ones, in registration order. */
+    public Map<String, ListenerDefinition> enabledListeners() {
+        Map<String, ListenerDefinition> enabled = new LinkedHashMap<>(this.listeners);
+        enabled.keySet().removeAll(this.disabled);
+        return enabled;
+    }
+
     public void clear() {
         this.listeners.clear();
+        this.disabled.clear();
     }
 }
