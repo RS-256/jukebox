@@ -28,7 +28,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Starts and ends server recordings. A recording streams into {@code <discDir>/.<name>.recording/}
@@ -37,6 +39,7 @@ import java.util.UUID;
  */
 public final class ServerRecorder {
     public static final String DISC_EXTENSION = ".disc";
+    public static final String DISC_JSON_EXTENSION = ".disc.json";
     private static final DateTimeFormatter NAME_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private static @Nullable ServerRecorder instance;
@@ -142,6 +145,29 @@ public final class ServerRecorder {
         }
     }
 
+    /** The {@code <name>} of every {@code <name><extension>} file in the disc directory, sorted. */
+    public List<String> discNames(String extension) throws IOException {
+        if (!Files.isDirectory(this.discDir)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(this.discDir)) {
+            return files
+                    .map(file -> file.getFileName().toString())
+                    .filter(file -> file.length() > extension.length() && file.endsWith(extension))
+                    .map(file -> file.substring(0, file.length() - extension.length()))
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    /**
+     * @return {@code <discDir>/<name><extension>}, which may not exist
+     * @throws IllegalArgumentException if {@code name} is not a plain file name
+     */
+    public Path discPath(String name, String extension) {
+        return this.resolveInDiscDir(name + extension, name);
+    }
+
     /** {@code <world>_<yyyyMMdd-HHmmss>}, uses save folder name */
     public String defaultName() {
         Path world = this.server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
@@ -157,7 +183,7 @@ public final class ServerRecorder {
         if (this.recording != null) {
             throw new IllegalStateException("already recording " + this.recording.name());
         }
-        Path disc = this.resolveInDiscDir(name + DISC_EXTENSION, name);
+        Path disc = this.discPath(name, DISC_EXTENSION);
         Path recordingDir = this.resolveInDiscDir("." + name + ".recording", name);
         if (Files.exists(disc)) {
             throw new FileAlreadyExistsException(disc.toString());

@@ -7,4 +7,5 @@
 - Sounds sent to players directly (`/playsound`, raid horn, other mods) are recorded once per sound with the receiving players as `targets`; `/playsound` keeps its raw position, volume and `minVolume`.
 - `/stopsound` is recorded as a `stop` event with its sound, category and receiving players, in order with the sounds around it.
 - `/jukebox listener add <id> player <target>` / `add <id> pos <pos> [<rotation>] [<dimension>]` / `remove` / `list` / `info` / `enable` / `disable` / `move`: chooses whose poses are recorded, also during a recording.
+- `/jukebox disc list` / `info <disc>` / `delete <disc>` / `convert <disc> <disc|json>`: looks at, deletes and converts recordings. `convert` keeps the source file and never overwrites.
 - The player who runs `/jukebox record start` is added as a listener (id from their name), and their eye position and facing are recorded as `listener` events whenever they move or turn. Listeners are dropped when the recording ends. Started without a player and without listeners, a warning is shown and the sounds are still recorded.

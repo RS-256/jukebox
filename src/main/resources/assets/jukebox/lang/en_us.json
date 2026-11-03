@@ -26,5 +26,17 @@
   "jukebox.command.listener.unknown": "Unknown listener: %s",
   "jukebox.command.listener.exists": "Listener %s already exists",
   "jukebox.command.listener.invalid_id": "Invalid listener id: %s (a-z, 0-9, _ . - up to 64 characters; camera is reserved)",
-  "jukebox.command.listener.not_position": "Listener %s does not have a fixed position"
+  "jukebox.command.listener.not_position": "Listener %s does not have a fixed position",
+  "jukebox.command.disc.list.empty": "No discs",
+  "jukebox.command.disc.list.entry": "%s: %s ticks, %s sounds",
+  "jukebox.command.disc.list.unreadable": "%s: could not be read",
+  "jukebox.command.disc.list.failed": "Could not list the discs: %s",
+  "jukebox.command.disc.info.content": "%s: %s ticks, %s with events, %s sounds (%s unique)",
+  "jukebox.command.disc.info.origin": "From %s at %s, %s recording, Minecraft %s, Jukebox %s",
+  "jukebox.command.disc.deleted": "Deleted %s",
+  "jukebox.command.disc.converted": "Wrote %s",
+  "jukebox.command.disc.unknown": "Unknown disc: %s",
+  "jukebox.command.disc.exists": "%s already exists",
+  "jukebox.command.disc.recording": "%s is being recorded",
+  "jukebox.command.disc.failed": "Could not read or write %s: %s"
 }

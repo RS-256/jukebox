@@ -5,6 +5,8 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
@@ -20,6 +22,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.disc.DiscContainer;
+import net.rs256.jukebox.disc.Header;
 import net.rs256.jukebox.listener.ListenerDefinition;
 import net.rs256.jukebox.listener.ListenerRegistry;
 import net.rs256.jukebox.server.ServerRecorder;
@@ -27,13 +31,22 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 
 /** {@code /jukebox}, for gamemasters (permission level 2). */
 public final class JukeboxCommand {
     private static final SuggestionProvider<CommandSourceStack> LISTENER_IDS = (context, builder) ->
             SharedSuggestionProvider.suggest(ServerRecorder.get().listeners().listeners().keySet(), builder);
+    private static final SuggestionProvider<CommandSourceStack> DISCS = (context, builder) ->
+            suggestDiscs(builder, ServerRecorder.DISC_EXTENSION);
+    private static final SuggestionProvider<CommandSourceStack> CONVERTIBLE_DISCS = (context, builder) ->
+            suggestDiscs(builder, ServerRecorder.DISC_EXTENSION, ServerRecorder.DISC_JSON_EXTENSION);
 
     private JukeboxCommand() {
     }
@@ -115,6 +128,34 @@ public final class JukeboxCommand {
                                                         .then(Commands.argument("rotation", RotationArgument.rotation())
                                                                 .executes(context -> moveListener(context.getSource(), StringArgumentType.getString(context, "id"), Vec3Argument.getVec3(context, "pos"), RotationArgument.getRotation(context, "rotation").getRotation(context.getSource())))
                                                         )
+                                                )
+                                        )
+                                )
+                        )
+                        .then(Commands.literal("disc")
+                                .then(Commands.literal("list")
+                                        .executes(context -> listDiscs(context.getSource()))
+                                )
+                                .then(Commands.literal("info")
+                                        .then(Commands.argument("disc", StringArgumentType.string())
+                                                .suggests(DISCS)
+                                                .executes(context -> discInfo(context.getSource(), StringArgumentType.getString(context, "disc")))
+                                        )
+                                )
+                                .then(Commands.literal("delete")
+                                        .then(Commands.argument("disc", StringArgumentType.string())
+                                                .suggests(DISCS)
+                                                .executes(context -> deleteDisc(context.getSource(), StringArgumentType.getString(context, "disc")))
+                                        )
+                                )
+                                .then(Commands.literal("convert")
+                                        .then(Commands.argument("disc", StringArgumentType.string())
+                                                .suggests(CONVERTIBLE_DISCS)
+                                                .then(Commands.literal("disc")
+                                                        .executes(context -> convertDisc(context.getSource(), StringArgumentType.getString(context, "disc"), false))
+                                                )
+                                                .then(Commands.literal("json")
+                                                        .executes(context -> convertDisc(context.getSource(), StringArgumentType.getString(context, "disc"), true))
                                                 )
                                         )
                                 )
@@ -342,5 +383,157 @@ public final class JukeboxCommand {
         listeners.replace(id, position(current.dimension(), pos, rotation));
         source.sendSuccess(() -> Messages.translatable("jukebox.command.listener.moved", id), true);
         return 1;
+    }
+
+    /** Names that need quotes, like the default {@code New World_...}, also match without the opening quote. */
+    private static CompletableFuture<Suggestions> suggestDiscs(SuggestionsBuilder builder, String... extensions) {
+        TreeSet<String> names = new TreeSet<>();
+        try {
+            for (String extension : extensions) {
+                names.addAll(ServerRecorder.get().discNames(extension));
+            }
+        } catch (IOException e) {
+            JukeboxMod.LOGGER.warn("Could not list the discs", e);
+        }
+        String remaining = builder.getRemainingLowerCase();
+        for (String name : names) {
+            String escaped = StringArgumentType.escapeIfRequired(name);
+            if (name.toLowerCase(Locale.ROOT).startsWith(remaining) || escaped.toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                builder.suggest(escaped);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private static int listDiscs(CommandSourceStack source) {
+        ServerRecorder recorder = ServerRecorder.get();
+        List<String> names;
+        try {
+            names = recorder.discNames(ServerRecorder.DISC_EXTENSION);
+        } catch (IOException e) {
+            JukeboxMod.LOGGER.error("Could not list the discs", e);
+            source.sendFailure(Messages.translatable("jukebox.command.disc.list.failed", e.getMessage()));
+            return 0;
+        }
+        if (names.isEmpty()) {
+            source.sendSuccess(() -> Messages.translatable("jukebox.command.disc.list.empty"), false);
+            return 0;
+        }
+        for (String name : names) {
+            try {
+                Header header = DiscContainer.readHeader(recorder.discPath(name, ServerRecorder.DISC_EXTENSION));
+                source.sendSuccess(() -> Messages.translatable("jukebox.command.disc.list.entry", name, header.durationTicks(), header.stats().sounds()), false);
+            } catch (IOException | RuntimeException e) {
+                JukeboxMod.LOGGER.warn("Could not read {}", name, e);
+                source.sendSuccess(() -> Messages.translatable("jukebox.command.disc.list.unreadable", name), false);
+            }
+        }
+        return names.size();
+    }
+
+    private static int discInfo(CommandSourceStack source, String name) {
+        Path disc = existingDisc(source, name, ServerRecorder.DISC_EXTENSION);
+        if (disc == null) {
+            return 0;
+        }
+        Header header;
+        try {
+            header = DiscContainer.readHeader(disc);
+        } catch (IOException | RuntimeException e) {
+            JukeboxMod.LOGGER.error("Could not read {}", disc, e);
+            source.sendFailure(Messages.translatable("jukebox.command.disc.failed", name, e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Messages.translatable(
+                "jukebox.command.disc.info.content",
+                name,
+                header.durationTicks(),
+                header.stats().ticksRecorded(),
+                header.stats().sounds(),
+                header.stats().uniqueSounds()
+        ), false);
+        source.sendSuccess(() -> Messages.translatable(
+                "jukebox.command.disc.info.origin",
+                header.world(),
+                header.created().toString(),
+                header.source(),
+                header.mcVersion(),
+                header.modVersion()
+        ), false);
+        return 1;
+    }
+
+    private static int deleteDisc(CommandSourceStack source, String name) {
+        Path disc = existingDisc(source, name, ServerRecorder.DISC_EXTENSION);
+        if (disc == null) {
+            return 0;
+        }
+        try {
+            Files.delete(disc);
+        } catch (IOException e) {
+            JukeboxMod.LOGGER.error("Could not delete {}", disc, e);
+            source.sendFailure(Messages.translatable("jukebox.command.disc.failed", name, e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Messages.translatable("jukebox.command.disc.deleted", disc.getFileName().toString()), true);
+        return 1;
+    }
+
+    /** @param toJson {@code <name>.disc} to {@code <name>.disc.json} if true, the other way around if false */
+    private static int convertDisc(CommandSourceStack source, String name, boolean toJson) {
+        ServerRecorder recorder = ServerRecorder.get();
+        String fromExtension;
+        String toExtension;
+        if (toJson) {
+            fromExtension = ServerRecorder.DISC_EXTENSION;
+            toExtension = ServerRecorder.DISC_JSON_EXTENSION;
+        } else {
+            fromExtension = ServerRecorder.DISC_JSON_EXTENSION;
+            toExtension = ServerRecorder.DISC_EXTENSION;
+        }
+        Path from = existingDisc(source, name, fromExtension);
+        if (from == null) {
+            return 0;
+        }
+        ServerRecorder.Status status = recorder.status();
+        if (!toJson && status != null && status.name().equals(name)) {
+            // stop() would then find its .disc already there
+            source.sendFailure(Messages.translatable("jukebox.command.disc.recording", name));
+            return 0;
+        }
+
+        Path to = recorder.discPath(name, toExtension);
+        try {
+            if (toJson) {
+                DiscContainer.toJson(from, to);
+            } else {
+                DiscContainer.fromJson(from, to, DiscContainer.Codec.DEFLATE);
+            }
+        } catch (FileAlreadyExistsException e) {
+            source.sendFailure(Messages.translatable("jukebox.command.disc.exists", to.getFileName().toString()));
+            return 0;
+        } catch (IOException | RuntimeException e) {
+            JukeboxMod.LOGGER.error("Could not convert {}", from, e);
+            source.sendFailure(Messages.translatable("jukebox.command.disc.failed", name, e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Messages.translatable("jukebox.command.disc.converted", to.getFileName().toString()), true);
+        return 1;
+    }
+
+    /** The existing {@code <name><extension>}, or null after telling {@code source} there is none. */
+    private static @Nullable Path existingDisc(CommandSourceStack source, String name, String extension) {
+        Path disc;
+        try {
+            disc = ServerRecorder.get().discPath(name, extension);
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Messages.translatable("jukebox.command.disc.unknown", name + extension));
+            return null;
+        }
+        if (!Files.isRegularFile(disc)) {
+            source.sendFailure(Messages.translatable("jukebox.command.disc.unknown", name + extension));
+            return null;
+        }
+        return disc;
     }
 }
