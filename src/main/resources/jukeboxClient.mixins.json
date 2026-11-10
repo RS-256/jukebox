@@ -3,6 +3,7 @@
   "package": "net.rs256.jukebox.client.mixin",
   "compatibilityLevel": "${java}",
   "client": [
+    "LibraryMixin"
   ],
   "injectors": {
     "defaultRequire": 1
