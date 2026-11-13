@@ -3,7 +3,8 @@
   "package": "net.rs256.jukebox.client.mixin",
   "compatibilityLevel": "${java}",
   "client": [
-    "LibraryMixin"
+    "LibraryMixin",
+    "SoundEngineMixin"
   ],
   "injectors": {
     "defaultRequire": 1

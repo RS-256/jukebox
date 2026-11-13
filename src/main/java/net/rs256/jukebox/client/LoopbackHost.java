@@ -22,12 +22,28 @@ public final class LoopbackHost {
     private static @Nullable Format format;
     private static int channels;
     private static long device;
+    private static boolean driving;
 
     private LoopbackHost() {
     }
 
     public static boolean isActive() {
         return format != null;
+    }
+
+    /** Whether a call into the sound engine now comes from the game instead of {@link #drive}. */
+    public static boolean isGameBlocked() {
+        return format != null && !driving;
+    }
+
+    /** Lets {@code action} through to the sound engine while the game is kept out. */
+    public static void drive(Runnable action) {
+        driving = true;
+        try {
+            action.run();
+        } finally {
+            driving = false;
+        }
     }
 
     /** Asks a temporary device, so an unsupported format never takes the live device down. */
@@ -58,7 +74,7 @@ public final class LoopbackHost {
         }
         format = new Format(sampleRate, alcChannels(channels));
         LoopbackHost.channels = channels;
-        soundManager.reload();
+        drive(soundManager::reload);
 
         if (!isCurrentContextOnDevice()) {
             format = null;
