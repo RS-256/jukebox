@@ -68,6 +68,12 @@ public final class SoundEngineDriver {
         LoopbackHost.drive(() -> this.soundEngine.tick(false));
     }
 
+    /** Whether a sound still plays, as of the last {@link #render}. */
+    public boolean isPlaying() {
+        return this.soundEngine.executor.submit(() -> this.soundEngine.channelAccess.channels.stream()
+                .anyMatch(handle -> handle.channel != null && handle.channel.playing())).join();
+    }
+
     /** Renders after everything called so far. See {@link LoopbackHost#render}. */
     public void render(FloatBuffer samples, int frames) {
         this.soundEngine.executor.executeBlocking(() -> LoopbackHost.render(samples, frames));

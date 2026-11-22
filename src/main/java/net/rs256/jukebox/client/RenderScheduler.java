@@ -1,0 +1,283 @@
+package net.rs256.jukebox.client;
+
+import com.mojang.blaze3d.audio.ListenerTransform;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.Vec3;
+import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.audio.WavFormat;
+import net.rs256.jukebox.audio.WavWriter;
+import net.rs256.jukebox.disc.DiscContainer;
+import net.rs256.jukebox.disc.DiscReader;
+import net.rs256.jukebox.disc.Header;
+import net.rs256.jukebox.disc.JukeboxEvent;
+import net.rs256.jukebox.disc.TickRecord;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.BufferUtils;
+
+import java.io.IOException;
+import java.nio.FloatBuffer;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Renders a {@code .disc} into a wav through the sound engine on the loopback device, one jukebox tick per
+ * {@link #step()}. A tick lasts the recorded {@code nspt}, and its sample count is accumulated as a double so the
+ * rounding never drifts. After the last tick it goes on until nothing plays, at most {@code tailMaxMs}.
+ * Call it from the client thread.
+ */
+public final class RenderScheduler implements AutoCloseable {
+    public record Settings(int sampleRate, int channels, WavFormat format, int tailMaxMs) {
+        public static final Settings DEFAULT = new Settings(48000, 2, WavFormat.PCM_F32, 10000);
+    }
+
+    private final SoundManager soundManager;
+    private final SoundEngineDriver driver;
+    private final DiscReader ticks;
+    private final WavWriter writer;
+    private final Settings settings;
+    private final String listenerId;
+    private final int durationTicks;
+    private final long tailMaxFrames;
+    private FloatBuffer samples = BufferUtils.createFloatBuffer(0);
+    private @Nullable TickRecord next;
+    private int tick;
+    private long nspt;
+    private double exactFrames;
+    private long frames;
+    private long tailFrames;
+    private boolean finished;
+    private boolean closed;
+
+    private RenderScheduler(SoundManager soundManager, SoundEngineDriver driver, DiscReader ticks, WavWriter writer, Settings settings, String listenerId, Header header) throws IOException {
+        this.soundManager = soundManager;
+        this.driver = driver;
+        this.ticks = ticks;
+        this.writer = writer;
+        this.settings = settings;
+        this.listenerId = listenerId;
+        this.durationTicks = header.durationTicks();
+        this.tailMaxFrames = (long) settings.sampleRate() * settings.tailMaxMs() / 1000L;
+        this.nspt = header.timing().initialNspt();
+        this.next = ticks.next();
+    }
+
+    /**
+     * Enters the loopback device, loads every sound of {@code disc} and opens {@code wav}.
+     * Before the listener first shows up, its first pose is used.
+     * @throws IllegalArgumentException if {@code disc} has no pose of {@code listenerId}, or the format is not supported
+     */
+    public static RenderScheduler open(SoundManager soundManager, Path disc, String listenerId, Path wav, Settings settings) throws IOException {
+        Header header = DiscContainer.readHeader(disc);
+        List<SoundInstance> preload = new ArrayList<>();
+        Set<String> skipped = new TreeSet<>();
+        JukeboxEvent.ListenerEvent firstPose = null;
+        try (DiscReader reader = DiscContainer.openTicks(disc)) {
+            for (TickRecord record = reader.next(); record != null; record = reader.next()) {
+                for (JukeboxEvent event : record.events()) {
+                    if (event instanceof JukeboxEvent.SoundEvent sound) {
+                        SoundInstance instance = instance(sound);
+                        if (instance != null) {
+                            preload.add(instance);
+                        } else {
+                            skipped.add(sound.sound() + " (" + sound.category() + ")");
+                        }
+                    } else if (firstPose == null && event instanceof JukeboxEvent.ListenerEvent listener
+                            && listener.listenerId().equals(listenerId) && listener.present()) {
+                        firstPose = listener;
+                    }
+                }
+            }
+        }
+        if (firstPose == null) {
+            throw new IllegalArgumentException("no pose of listener " + listenerId + " in " + disc.getFileName());
+        }
+        if (!skipped.isEmpty()) {
+            JukeboxMod.LOGGER.warn("Skipping sounds with an invalid id or category: {}", skipped);
+        }
+
+        LoopbackHost.enter(soundManager, settings.sampleRate(), settings.channels());
+        DiscReader ticks = null;
+        try {
+            SoundEngineDriver driver = new SoundEngineDriver(soundManager);
+            driver.preload(preload);
+            driver.setListener(transform(firstPose));
+            ticks = DiscContainer.openTicks(disc);
+            WavWriter writer = new WavWriter(wav, settings.channels(), settings.sampleRate(), settings.format());
+            try {
+                return new RenderScheduler(soundManager, driver, ticks, writer, settings, listenerId, header);
+            } catch (IOException | RuntimeException e) {
+                writer.close();
+                throw e;
+            }
+        } catch (IOException | RuntimeException e) {
+            if (ticks != null) {
+                ticks.close();
+            }
+            LoopbackHost.exit(soundManager);
+            throw e;
+        }
+    }
+
+    /** The jukebox tick rendered next; past {@link #durationTicks()} while the tail is rendered. */
+    public int tick() {
+        return this.tick;
+    }
+
+    public int durationTicks() {
+        return this.durationTicks;
+    }
+
+    public boolean isFinished() {
+        return this.finished;
+    }
+
+    /**
+     * Renders the next jukebox tick, or one tick of the tail.
+     * @return false once everything is written; {@link #close()} still has to be called
+     */
+    public boolean step() throws IOException {
+        if (this.finished) {
+            return false;
+        }
+        if (this.tick <= this.durationTicks) {
+            while (this.next != null && this.next.tick() <= this.tick) {
+                this.apply(this.next.events());
+                this.next = this.ticks.next();
+            }
+            this.driver.tick();
+            this.render(this.framesOfTick());
+            this.tick++;
+            return true;
+        }
+
+        if (this.tailFrames >= this.tailMaxFrames || !this.driver.isPlaying()) {
+            this.finished = true;
+            return false;
+        }
+        long frames = Math.min(this.framesOfTick(), this.tailMaxFrames - this.tailFrames);
+        this.driver.tick();
+        this.render((int) frames);
+        this.tailFrames += frames;
+        this.tick++;
+        return true;
+    }
+
+    /** Finishes the wav and goes back to the live device; the wav is cut short if {@link #step()} did not finish. */
+    @Override
+    public void close() throws IOException {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        try {
+            this.ticks.close();
+        } finally {
+            try {
+                this.writer.close();
+            } finally {
+                LoopbackHost.exit(this.soundManager);
+            }
+        }
+    }
+
+    private void apply(List<JukeboxEvent> events) {
+        for (JukeboxEvent event : events) {
+            switch (event) {
+                case JukeboxEvent.SoundEvent sound -> {
+                    SoundInstance instance = instance(sound);
+                    if (instance != null) {
+                        this.driver.play(instance);
+                    }
+                }
+                case JukeboxEvent.StopEvent stop -> {
+                    Identifier sound = null;
+                    if (stop.sound() != null) {
+                        sound = Identifier.tryParse(stop.sound());
+                    }
+                    SoundSource category = null;
+                    if (stop.category() != null) {
+                        category = category(stop.category());
+                    }
+                    if ((stop.sound() == null || sound != null) && (stop.category() == null || category != null)) {
+                        this.driver.stop(sound, category);
+                    }
+                }
+                case JukeboxEvent.ListenerEvent listener -> {
+                    // while the target is gone the last pose stays
+                    if (listener.listenerId().equals(this.listenerId) && listener.present()) {
+                        this.driver.setListener(transform(listener));
+                    }
+                }
+                case JukeboxEvent.TimingEvent timing -> {
+                    if (timing.nspt() != null) {
+                        this.nspt = timing.nspt();
+                    }
+                }
+            }
+        }
+    }
+
+    private int framesOfTick() {
+        this.exactFrames += (double) this.settings.sampleRate() * this.nspt / 1.0e9;
+        long end = (long) Math.floor(this.exactFrames);
+        int frames = (int) (end - this.frames);
+        this.frames = end;
+        return frames;
+    }
+
+    private void render(int frames) throws IOException {
+        int size = frames * this.settings.channels();
+        if (this.samples.capacity() < size) {
+            this.samples = BufferUtils.createFloatBuffer(size);
+        }
+        this.samples.clear().limit(size);
+        this.driver.render(this.samples, frames);
+        this.writer.writeSamples(this.samples);
+    }
+
+    /** null for an id or category this game does not know */
+    private static @Nullable SoundInstance instance(JukeboxEvent.SoundEvent sound) {
+        Identifier id = Identifier.tryParse(sound.sound());
+        SoundSource category = category(sound.category());
+        if (id == null || category == null) {
+            return null;
+        }
+        return new SimpleSoundInstance(
+                id, category, sound.volume(), sound.pitch(), RandomSource.create(sound.seed()),
+                false, 0, SoundInstance.Attenuation.LINEAR, sound.x(), sound.y(), sound.z(), false
+        );
+    }
+
+    private static @Nullable SoundSource category(String name) {
+        for (SoundSource category : SoundSource.values()) {
+            if (category.getName().equals(name)) {
+                return category;
+            }
+        }
+        return null;
+    }
+
+    /** {@code Camera#setRotation}: roll is always 0, so {@code [yaw, pitch]} gives forward and up exactly. */
+    private static ListenerTransform transform(JukeboxEvent.ListenerEvent listener) {
+        Quaternionf rotation = new Quaternionf().rotationYXZ(
+                (float) Math.PI - listener.yaw() * ((float) Math.PI / 180.0f),
+                -listener.pitch() * ((float) Math.PI / 180.0f),
+                0.0f
+        );
+        return new ListenerTransform(
+                new Vec3(listener.x(), listener.y(), listener.z()),
+                new Vec3(new Vector3f(0.0f, 0.0f, -1.0f).rotate(rotation)),
+                new Vec3(new Vector3f(0.0f, 1.0f, 0.0f).rotate(rotation))
+        );
+    }
+}
