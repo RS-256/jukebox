@@ -1,6 +1,10 @@
 package net.rs256.jukebox.disc;
 
+import net.rs256.jukebox.listener.ListenerDefinition;
+import org.jspecify.annotations.Nullable;
+
 import java.time.Instant;
+import java.util.List;
 
 /** {@code header.json}, fixed when the recording stops. */
 public record Header(
@@ -12,6 +16,7 @@ public record Header(
         String modVersion,
         String world,
         Timing timing,
+        List<Listener> listeners,
         Stats stats
 ) {
     /** Bumped only on breaking changes. */
@@ -27,6 +32,13 @@ public record Header(
     public record Timing(String mode, String accuracy, long initialNspt) {
         public static final String MODE_IDEAL = "ideal";
         public static final String ACCURACY_TICK = "tick";
+    }
+
+    /**
+     * A listener with at least one pose in the recording, as it was last defined.
+     * @param name the player's name when it was seen, only for {@code player}; for showing only
+     */
+    public record Listener(String id, ListenerDefinition definition, @Nullable String name) {
     }
 
     /**

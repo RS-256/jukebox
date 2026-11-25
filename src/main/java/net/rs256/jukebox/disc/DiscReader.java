@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.stream.JsonReader;
+import net.rs256.jukebox.listener.ListenerDefinition;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Closeable;
@@ -110,12 +111,48 @@ public final class DiscReader implements Closeable {
                         requireString(timing, "accuracy"),
                         requireNumber(timing, "initialNspt").longValue()
                 ),
+                optionalListeners(json),
                 new Header.Stats(
                         requireNumber(stats, "ticksRecorded").intValue(),
                         requireNumber(stats, "sounds").intValue(),
                         requireNumber(stats, "uniqueSounds").intValue()
                 )
         );
+    }
+
+    /** Missing before 0.2.0, then empty. A listener of a type this version does not know is left out. */
+    private static List<Header.Listener> optionalListeners(JsonObject json) {
+        List<Header.Listener> listeners = new ArrayList<>();
+        if (json.get("listeners") == null) {
+            return listeners;
+        }
+        for (JsonElement element : requireArray(json, "listeners")) {
+            JsonObject listener = element.getAsJsonObject();
+            String id = requireString(listener, "id");
+            switch (requireString(listener, "type")) {
+                case ListenerDefinition.Player.TYPE -> {
+                    UUID uuid;
+                    try {
+                        uuid = UUID.fromString(requireString(listener, "uuid"));
+                    } catch (IllegalArgumentException e) {
+                        throw new JsonParseException("listener " + id + " has an invalid uuid", e);
+                    }
+                    listeners.add(new Header.Listener(id, new ListenerDefinition.Player(uuid), optionalString(listener, "name")));
+                }
+                case ListenerDefinition.Position.TYPE -> {
+                    JsonArray pos = requirePos(listener);
+                    JsonArray rot = requireRot(listener);
+                    listeners.add(new Header.Listener(id, new ListenerDefinition.Position(
+                            requireString(listener, "dimension"),
+                            pos.get(0).getAsDouble(), pos.get(1).getAsDouble(), pos.get(2).getAsDouble(),
+                            rot.get(0).getAsFloat(), rot.get(1).getAsFloat()
+                    ), null));
+                }
+                default -> {
+                }
+            }
+        }
+        return listeners;
     }
 
     /** Reads what {@code DiscWriter#tickToJson} writes. */
@@ -171,15 +208,13 @@ public final class DiscReader implements Closeable {
     /** Reads what {@code DiscWriter#listenerToJson} writes. */
     private static JukeboxEvent.ListenerEvent listenerFromJson(JsonObject json) {
         JsonArray pos = requirePos(json);
-        JsonArray rot = requireArray(json, "rot");
-        if (rot.size() != 2) {
-            throw new JsonParseException("\"rot\" must have 2 elements");
-        }
+        JsonArray rot = requireRot(json);
         return new JukeboxEvent.ListenerEvent(
                 requireString(json, "listenerId"),
                 requireString(json, "dimension"),
                 pos.get(0).getAsDouble(), pos.get(1).getAsDouble(), pos.get(2).getAsDouble(),
                 rot.get(0).getAsFloat(), rot.get(1).getAsFloat(),
+                optionalFloat(json, "eyeHeight"),
                 requireBoolean(json, "present")
         );
     }
@@ -200,6 +235,14 @@ public final class DiscReader implements Closeable {
             throw new JsonParseException("\"pos\" must have 3 elements");
         }
         return pos;
+    }
+
+    private static JsonArray requireRot(JsonObject json) {
+        JsonArray rot = requireArray(json, "rot");
+        if (rot.size() != 2) {
+            throw new JsonParseException("\"rot\" must have 2 elements");
+        }
+        return rot;
     }
 
     private static @Nullable List<UUID> optionalTargets(JsonObject json) {

@@ -16,6 +16,7 @@ import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.DiscWriter;
 import net.rs256.jukebox.disc.Header;
 import net.rs256.jukebox.disc.JukeboxEvent;
+import net.rs256.jukebox.listener.ListenerDefinition;
 import net.rs256.jukebox.listener.ListenerRegistry;
 import net.rs256.jukebox.listener.ListenerSampler;
 import org.jspecify.annotations.Nullable;
@@ -28,7 +29,10 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -48,7 +52,8 @@ public final class ServerRecorder {
     public record Status(String name, Instant started, int ticks) {
     }
 
-    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Instant started) {
+    /** @param playerNames last seen name of every player a listener found */
+    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started) {
     }
 
     private final MinecraftServer server;
@@ -205,7 +210,7 @@ public final class ServerRecorder {
         TickClock clock = new TickClock(this.server.tickRateManager());
         writer.beginTick(clock.tick());
         writer.add(clock.initialEvent());
-        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(ListenerSampler.Thresholds.DEFAULT), started);
+        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(ListenerSampler.Thresholds.DEFAULT), new HashMap<>(), started);
         JukeboxMod.LOGGER.info("Started recording {}", name);
         return new Status(name, started, clock.tick());
     }
@@ -221,7 +226,7 @@ public final class ServerRecorder {
         this.sampleListeners(recording);
         this.listeners.clear();
         recording.writer().endTick();
-        Header header = recording.writer().finish(recording.clock().tick());
+        Header header = recording.writer().finish(recording.clock().tick(), headerListeners(recording));
         DiscContainer.pack(recording.recordingDir(), header, recording.disc(), DiscContainer.Codec.DEFLATE);
         DiscContainer.deleteRecording(recording.recordingDir());
         JukeboxMod.LOGGER.info("Saved recording {} to {}", recording.name(), recording.disc());
@@ -289,23 +294,37 @@ public final class ServerRecorder {
     }
 
     private void sampleListeners(Recording recording) throws IOException {
-        for (JukeboxEvent.ListenerEvent event : recording.listenerSampler().sample(this.listeners.enabledListeners(), this::findPlayer)) {
+        for (JukeboxEvent.ListenerEvent event : recording.listenerSampler().sample(this.listeners.enabledListeners(), uuid -> this.findPlayer(recording, uuid))) {
             recording.writer().add(event);
         }
     }
 
-    private ListenerSampler.@Nullable Pose findPlayer(UUID uuid) {
+    private ListenerSampler.@Nullable Pose findPlayer(Recording recording, UUID uuid) {
         ServerPlayer player = this.server.getPlayerList().getPlayer(uuid);
         if (player == null) {
             return null;
         }
+        recording.playerNames().put(uuid, player.getGameProfile().name());
         Vec3 eye = player.getEyePosition();
         return new ListenerSampler.Pose(
                 player.level().dimension().identifier().toString(),
                 eye.x, eye.y, eye.z,
                 player.getYRot(),
-                player.getXRot()
+                player.getXRot(),
+                player.getEyeHeight()
         );
+    }
+
+    private static List<Header.Listener> headerListeners(Recording recording) {
+        List<Header.Listener> listeners = new ArrayList<>();
+        for (Map.Entry<String, ListenerDefinition> entry : recording.listenerSampler().recorded().entrySet()) {
+            String name = null;
+            if (entry.getValue() instanceof ListenerDefinition.Player player) {
+                name = recording.playerNames().get(player.uuid());
+            }
+            listeners.add(new Header.Listener(entry.getKey(), entry.getValue(), name));
+        }
+        return listeners;
     }
 
     private Recording take() {

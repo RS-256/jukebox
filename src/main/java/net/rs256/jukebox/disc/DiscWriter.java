@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.rs256.jukebox.listener.ListenerDefinition;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -118,7 +119,7 @@ public final class DiscWriter implements Closeable {
     }
 
     /** Closes {@code ticks.json} and returns the header of the finished recording. */
-    public Header finish(int durationTicks) throws IOException {
+    public Header finish(int durationTicks, List<Header.Listener> listeners) throws IOException {
         this.ensureOpen();
         if (this.inTick) {
             throw new IllegalStateException("tick " + this.currentTick + " is not ended");
@@ -135,6 +136,7 @@ public final class DiscWriter implements Closeable {
                 this.meta.modVersion(),
                 this.meta.world(),
                 this.meta.timing(),
+                List.copyOf(listeners),
                 new Header.Stats(this.ticksRecorded, this.sounds, this.uniqueSounds.size())
         );
     }
@@ -215,6 +217,10 @@ public final class DiscWriter implements Closeable {
      *     "accuracy": "tick",
      *     "initialNspt": 50000000
      *   },
+     *   "listeners": [
+     *     {"id": "rs256", "type": "player", "uuid": "<uuid>", "name": "RS256"},
+     *     {"id": "stage", "type": "pos", "dimension": "minecraft:overworld", "pos": [0.5, 65.0, 0.5], "rot": [0.0, 0.0]}
+     *   ],
      *   "stats": {
      *     "ticksRecorded": 1203,
      *     "sounds": 8213,
@@ -243,7 +249,33 @@ public final class DiscWriter implements Closeable {
         json.addProperty("modVersion", header.modVersion());
         json.addProperty("world", header.world());
         json.add("timing", timing);
+        JsonArray listeners = new JsonArray();
+        for (Header.Listener listener : header.listeners()) {
+            listeners.add(headerListenerToJson(listener));
+        }
+        json.add("listeners", listeners);
         json.add("stats", stats);
+        return json;
+    }
+
+    /** {@code name} only when known. */
+    private static JsonObject headerListenerToJson(Header.Listener listener) {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", listener.id());
+        json.addProperty("type", listener.definition().type());
+        switch (listener.definition()) {
+            case ListenerDefinition.Player player -> {
+                json.addProperty("uuid", player.uuid().toString());
+                if (listener.name() != null) {
+                    json.addProperty("name", listener.name());
+                }
+            }
+            case ListenerDefinition.Position position -> {
+                json.addProperty("dimension", position.dimension());
+                json.add("pos", posToJson(position.x(), position.y(), position.z()));
+                json.add("rot", rotToJson(position.yaw(), position.pitch()));
+            }
+        }
         return json;
     }
 
@@ -328,9 +360,10 @@ public final class DiscWriter implements Closeable {
     }
 
     /**
+     * {@code eyeHeight} only when set.
      * <pre>{@code
      * {"type":"listener","listenerId":"rs256","dimension":"minecraft:overworld",
-     *  "pos":[1.5,65.62,-3.5],"rot":[-90.0,12.5],"present":true}
+     *  "pos":[1.5,65.62,-3.5],"rot":[-90.0,12.5],"eyeHeight":1.62,"present":true}
      * }</pre>
      */
     private static JsonObject listenerToJson(JukeboxEvent.ListenerEvent listener) {
@@ -339,10 +372,10 @@ public final class DiscWriter implements Closeable {
         json.addProperty("listenerId", listener.listenerId());
         json.addProperty("dimension", listener.dimension());
         json.add("pos", posToJson(listener.x(), listener.y(), listener.z()));
-        JsonArray rot = new JsonArray();
-        rot.add(listener.yaw());
-        rot.add(listener.pitch());
-        json.add("rot", rot);
+        json.add("rot", rotToJson(listener.yaw(), listener.pitch()));
+        if (listener.eyeHeight() != null) {
+            json.addProperty("eyeHeight", listener.eyeHeight());
+        }
         json.addProperty("present", listener.present());
         return json;
     }
@@ -381,6 +414,18 @@ public final class DiscWriter implements Closeable {
         json.add(x);
         json.add(y);
         json.add(z);
+        return json;
+    }
+
+    /**
+     * <pre>{@code
+     * [-90.0,12.5]
+     * }</pre>
+     */
+    private static JsonArray rotToJson(float yaw, float pitch) {
+        JsonArray json = new JsonArray();
+        json.add(yaw);
+        json.add(pitch);
         return json;
     }
 

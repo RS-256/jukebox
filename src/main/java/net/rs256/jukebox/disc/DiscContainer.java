@@ -117,7 +117,7 @@ public final class DiscContainer {
                     }
                     writer.endTick();
                 }
-                packed = writer.finish(header.durationTicks());
+                packed = writer.finish(header.durationTicks(), header.listeners());
             }
             pack(temp, packed, disc, codec);
         } finally {

@@ -4,9 +4,12 @@ import net.rs256.jukebox.disc.JukeboxEvent;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -27,8 +30,11 @@ public final class ListenerSampler {
         public static final Thresholds DEFAULT = new Thresholds(0.01f, 0.1f);
     }
 
-    /** eye position, {@code yaw, pitch} in degrees */
-    public record Pose(String dimension, double x, double y, double z, float yaw, float pitch) {
+    /**
+     * eye position, {@code yaw, pitch} in degrees
+     * @param eyeHeight height of the eyes above the feet, null for a fixed position
+     */
+    public record Pose(String dimension, double x, double y, double z, float yaw, float pitch, @Nullable Float eyeHeight) {
     }
 
     @FunctionalInterface
@@ -49,6 +55,7 @@ public final class ListenerSampler {
 
     private final Thresholds thresholds;
     private final Map<String, State> states = new HashMap<>();
+    private final Map<String, ListenerDefinition> recorded = new LinkedHashMap<>();
 
     public ListenerSampler(Thresholds thresholds) {
         this.thresholds = thresholds;
@@ -74,14 +81,20 @@ public final class ListenerSampler {
             } else if (!state.present || this.shouldWrite(state.last, pose)) {
                 state.last = pose;
                 state.present = true;
+                this.recorded.put(entry.getKey(), entry.getValue());
                 events.add(event(entry.getKey(), pose, true));
             }
         }
         return events;
     }
 
+    /** Every listener with at least one pose written, as it was last defined, in the order first written. */
+    public Map<String, ListenerDefinition> recorded() {
+        return Collections.unmodifiableMap(this.recorded);
+    }
+
     private boolean shouldWrite(@Nullable Pose last, Pose pose) {
-        if (last == null || !last.dimension().equals(pose.dimension())) {
+        if (last == null || !last.dimension().equals(pose.dimension()) || !Objects.equals(last.eyeHeight(), pose.eyeHeight())) {
             return true;
         }
 
@@ -98,7 +111,7 @@ public final class ListenerSampler {
         return switch (definition) {
             case ListenerDefinition.Player player -> lookup.find(player.uuid());
             case ListenerDefinition.Position position -> new Pose(
-                    position.dimension(), position.x(), position.y(), position.z(), position.yaw(), position.pitch()
+                    position.dimension(), position.x(), position.y(), position.z(), position.yaw(), position.pitch(), null
             );
         };
     }
@@ -110,6 +123,6 @@ public final class ListenerSampler {
     }
 
     private static JukeboxEvent.ListenerEvent event(String id, Pose pose, boolean present) {
-        return new JukeboxEvent.ListenerEvent(id, pose.dimension(), pose.x(), pose.y(), pose.z(), pose.yaw(), pose.pitch(), present);
+        return new JukeboxEvent.ListenerEvent(id, pose.dimension(), pose.x(), pose.y(), pose.z(), pose.yaw(), pose.pitch(), pose.eyeHeight(), present);
     }
 }

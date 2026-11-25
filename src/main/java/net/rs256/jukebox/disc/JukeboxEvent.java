@@ -69,12 +69,16 @@ public sealed interface JukeboxEvent {
     /**
      * A listener pose sample. {@code x, y, z} is the eye position, {@code yaw, pitch} in degrees.
      * {@code present = false} marks that the target disappeared; the pose is then meaningless.
+     *
+     * @param eyeHeight height of the eyes above the feet, for {@code player} listeners; the range filter measures
+     *                  from the feet like {@code PlayerList#broadcast}
      */
     record ListenerEvent(
             String listenerId,
             String dimension,
             double x, double y, double z,
             float yaw, float pitch,
+            @Nullable Float eyeHeight,
             boolean present
     ) implements JukeboxEvent {
         public static final String TYPE = "listener";

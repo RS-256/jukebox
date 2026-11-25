@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- `header.json` lists the listeners with poses in the recording, and `listener` events of players carry their `eyeHeight`.
+
 ## [0.1.0] - 2026-11-09
 
 ### Added
