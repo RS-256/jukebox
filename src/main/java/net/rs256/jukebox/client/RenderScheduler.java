@@ -153,6 +153,32 @@ public final class RenderScheduler implements AutoCloseable {
         }
     }
 
+    /**
+     * The listener to use when none is asked for: the one following {@code self}, else the first in the header,
+     * else, for a disc from before 0.2.0, the first with a pose. Null when the disc has no listener at all.
+     */
+    public static @Nullable String defaultListener(Path disc, UUID self) throws IOException {
+        Header header = DiscContainer.readHeader(disc);
+        for (Header.Listener listener : header.listeners()) {
+            if (listener.definition() instanceof ListenerDefinition.Player player && player.uuid().equals(self)) {
+                return listener.id();
+            }
+        }
+        if (!header.listeners().isEmpty()) {
+            return header.listeners().getFirst().id();
+        }
+        try (DiscReader reader = DiscContainer.openTicks(disc)) {
+            for (TickRecord record = reader.next(); record != null; record = reader.next()) {
+                for (JukeboxEvent event : record.events()) {
+                    if (event instanceof JukeboxEvent.ListenerEvent listener && listener.present()) {
+                        return listener.listenerId();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     /** The jukebox tick rendered next; past {@link #durationTicks()} while the tail is rendered. */
     public int tick() {
         return this.tick;

@@ -2,6 +2,7 @@
 
 ### Added
 
+- `/cjukebox disc export <disc>`: renders a disc into `.minecraft/jukebox/exports/<disc>_<listener>.wav` (48 kHz, stereo, 32-bit float) as the listener heard it, through the game's own sound engine. Your own listener is used, else the first one of the disc. Discs are looked up in `.minecraft/jukebox/discs/` and, in singleplayer, in the open world.
 - `header.json` lists the listeners with poses in the recording, and `listener` events of players carry their `eyeHeight`.
 
 ## [0.1.0] - 2026-11-09

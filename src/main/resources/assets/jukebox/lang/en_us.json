@@ -38,5 +38,12 @@
   "jukebox.command.disc.unknown": "Unknown disc: %s",
   "jukebox.command.disc.exists": "%s already exists",
   "jukebox.command.disc.recording": "%s is being recorded",
-  "jukebox.command.disc.failed": "Could not read or write %s: %s"
+  "jukebox.command.disc.failed": "Could not read or write %s: %s",
+  "jukebox.command.export.started": "Exporting %s for listener %s to %s (%s Hz, %s, %s)",
+  "jukebox.command.export.running": "An export is already running",
+  "jukebox.command.export.invalid_out": "Invalid file name: %s",
+  "jukebox.command.export.no_listener": "%s has no listener to export",
+  "jukebox.export.progress": "Exporting %s: %s%%",
+  "jukebox.export.done": "Wrote %s in %s s",
+  "jukebox.export.failed": "Could not export %s: %s"
 }
