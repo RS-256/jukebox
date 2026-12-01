@@ -1,8 +1,12 @@
 package net.rs256.jukebox.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
+import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.rs256.jukebox.JukeboxMod;
@@ -17,12 +21,15 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /**
  * {@code /cjukebox}, run by the client alone.
  * <p>
- * {@code disc export <disc>} renders with {@link RenderScheduler.Settings#DEFAULT} for the disc's own choice of
- * listener, see {@link RenderScheduler#defaultListener}.
+ * {@code disc export <disc> [options...]} reads its options like {@code /execute}: every option value redirects
+ * back to {@code <disc>}, whose children are the options, so they come in any order and any number, the last one
+ * of a kind winning. What was read so far travels in an {@link ExportOptionSource}.
+ * The listener is the disc's own choice, see {@link RenderScheduler#defaultListener}.
  */
 public final class JukeboxClientCommand {
     private static final Map<String, WavFormat> FORMATS = new LinkedHashMap<>();
@@ -54,19 +61,54 @@ public final class JukeboxClientCommand {
     }
 
     public static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
+        ArgumentCommandNode<FabricClientCommandSource, String> disc = ClientCommandManager.argument("disc", StringArgumentType.string())
+                .suggests(DISCS)
+                .executes(context -> export(context.getSource(), options(context)))
+                .build();
+        disc.addChild(option(disc, "out", StringArgumentType.string(),
+                (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
+
         dispatcher.register(ClientCommandManager.literal("c" + JukeboxMod.MOD_ID)
                 .then(ClientCommandManager.literal("disc")
                         .then(ClientCommandManager.literal("export")
-                                .then(ClientCommandManager.argument("disc", StringArgumentType.string())
-                                        .suggests(DISCS)
-                                        .executes(context -> export(context.getSource(), StringArgumentType.getString(context, "disc")))
-                                )
+                                .then(disc)
                         )
                 )
         );
     }
 
-    private static int export(FabricClientCommandSource source, String name) {
+    /** {@code <name> <value>}: runs, or goes on with the next option. */
+    private static <T> LiteralCommandNode<FabricClientCommandSource> option(
+            ArgumentCommandNode<FabricClientCommandSource, String> disc,
+            String name,
+            ArgumentType<T> type,
+            BiFunction<ExportOptions, CommandContext<FabricClientCommandSource>, ExportOptions> apply
+    ) {
+        return ClientCommandManager.literal(name)
+                .then(ClientCommandManager.argument("value", type)
+                        .executes(context -> export(context.getSource(), apply.apply(options(context), context)))
+                        .redirect(disc, context -> source(context, apply.apply(options(context), context)))
+                )
+                .build();
+    }
+
+    /** Before the first redirect {@code <disc>} is in the context, after it in the source. */
+    private static ExportOptions options(CommandContext<FabricClientCommandSource> context) {
+        if (context.getSource() instanceof ExportOptionSource source) {
+            return source.options();
+        }
+        return ExportOptions.of(StringArgumentType.getString(context, "disc"));
+    }
+
+    private static ExportOptionSource source(CommandContext<FabricClientCommandSource> context, ExportOptions options) {
+        if (context.getSource() instanceof ExportOptionSource source) {
+            return source.with(options);
+        }
+        return new ExportOptionSource(context.getSource(), options);
+    }
+
+    private static int export(FabricClientCommandSource source, ExportOptions options) {
+        String name = options.disc();
         if (ExportJob.isRunning()) {
             source.sendError(Messages.translatable("jukebox.command.export.running"));
             return 0;
@@ -88,7 +130,7 @@ public final class JukeboxClientCommand {
             source.sendError(Messages.translatable("jukebox.command.export.no_listener", name));
             return 0;
         }
-        String fileName = name + "_" + listener + ".wav";
+        String fileName = options.fileName(listener);
         Path wav = ClientDiscs.resolve(ClientDiscs.exportDir(), fileName);
         if (wav == null) {
             source.sendError(Messages.translatable("jukebox.command.export.invalid_out", fileName));
@@ -99,7 +141,7 @@ public final class JukeboxClientCommand {
             return 0;
         }
 
-        RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
+        RenderScheduler.Settings settings = options.settings();
         RenderScheduler scheduler;
         try {
             scheduler = RenderScheduler.open(source.getClient().getSoundManager(), disc, listener, wav, settings);
