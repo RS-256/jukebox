@@ -41,6 +41,7 @@
   "jukebox.command.disc.failed": "Could not read or write %s: %s",
   "jukebox.command.export.started": "Exporting %s for listener %s to %s (%s Hz, %s, %s)",
   "jukebox.command.export.running": "An export is already running",
+  "jukebox.command.export.unsupported": "%s Hz with %s channels cannot be rendered",
   "jukebox.command.export.invalid_out": "Invalid file name: %s",
   "jukebox.command.export.no_listener": "%s has no listener to export",
   "jukebox.export.progress": "Exporting %s: %s%%",

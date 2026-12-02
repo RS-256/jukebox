@@ -11,18 +11,25 @@ import org.jspecify.annotations.Nullable;
  */
 public record ExportOptions(
         String disc,
+        int sampleRate,
         @Nullable String out
 ) {
     public static ExportOptions of(String disc) {
-        return new ExportOptions(disc, null);
+        RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
+        return new ExportOptions(disc, settings.sampleRate(), null);
+    }
+
+    public ExportOptions withSampleRate(int sampleRate) {
+        return new ExportOptions(this.disc, sampleRate, this.out);
     }
 
     public ExportOptions withOut(String out) {
-        return new ExportOptions(this.disc, out);
+        return new ExportOptions(this.disc, this.sampleRate, out);
     }
 
     public RenderScheduler.Settings settings() {
-        return RenderScheduler.Settings.DEFAULT;
+        RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
+        return new RenderScheduler.Settings(this.sampleRate, settings.channels(), settings.format(), settings.tailMaxMs(), settings.applyRangeFilter());
     }
 
     /** {@code out} with {@code .wav}, or {@code <disc>_<listener>.wav} with the listener in use */

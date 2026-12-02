@@ -2,6 +2,7 @@ package net.rs256.jukebox.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -13,6 +14,7 @@ import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.audio.WavFormat;
 import net.rs256.jukebox.client.ClientDiscs;
 import net.rs256.jukebox.client.ExportJob;
+import net.rs256.jukebox.client.LoopbackHost;
 import net.rs256.jukebox.client.RenderScheduler;
 
 import java.io.IOException;
@@ -65,6 +67,8 @@ public final class JukeboxClientCommand {
                 .suggests(DISCS)
                 .executes(context -> export(context.getSource(), options(context)))
                 .build();
+        disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000),
+                (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
         disc.addChild(option(disc, "out", StringArgumentType.string(),
                 (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
 
@@ -116,6 +120,10 @@ public final class JukeboxClientCommand {
         Path disc = ClientDiscs.find(name);
         if (disc == null) {
             source.sendError(Messages.translatable("jukebox.command.disc.unknown", name + ".disc"));
+            return 0;
+        }
+        if (!LoopbackHost.isFormatSupported(options.sampleRate(), options.settings().channels())) {
+            source.sendError(Messages.translatable("jukebox.command.export.unsupported", options.sampleRate(), options.settings().channels()));
             return 0;
         }
         String listener;
