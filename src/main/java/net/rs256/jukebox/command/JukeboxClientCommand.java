@@ -69,6 +69,7 @@ public final class JukeboxClientCommand {
                 .build();
         disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000),
                 (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
+        disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
         disc.addChild(option(disc, "out", StringArgumentType.string(),
                 (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
 
@@ -94,6 +95,23 @@ public final class JukeboxClientCommand {
                         .redirect(disc, context -> source(context, apply.apply(options(context), context)))
                 )
                 .build();
+    }
+
+    /** {@code <name> <one of choices>} */
+    private static <T> LiteralCommandNode<FabricClientCommandSource> choice(
+            ArgumentCommandNode<FabricClientCommandSource, String> disc,
+            String name,
+            Map<String, T> choices,
+            BiFunction<ExportOptions, T, ExportOptions> apply
+    ) {
+        LiteralCommandNode<FabricClientCommandSource> node = ClientCommandManager.literal(name).build();
+        for (Map.Entry<String, T> choice : choices.entrySet()) {
+            node.addChild(ClientCommandManager.literal(choice.getKey())
+                    .executes(context -> export(context.getSource(), apply.apply(options(context), choice.getValue())))
+                    .redirect(disc, context -> source(context, apply.apply(options(context), choice.getValue())))
+                    .build());
+        }
+        return node;
     }
 
     /** Before the first redirect {@code <disc>} is in the context, after it in the source. */
@@ -122,8 +140,8 @@ public final class JukeboxClientCommand {
             source.sendError(Messages.translatable("jukebox.command.disc.unknown", name + ".disc"));
             return 0;
         }
-        if (!LoopbackHost.isFormatSupported(options.sampleRate(), options.settings().channels())) {
-            source.sendError(Messages.translatable("jukebox.command.export.unsupported", options.sampleRate(), options.settings().channels()));
+        if (!LoopbackHost.isFormatSupported(options.sampleRate(), options.channels())) {
+            source.sendError(Messages.translatable("jukebox.command.export.unsupported", options.sampleRate(), options.channels()));
             return 0;
         }
         String listener;
