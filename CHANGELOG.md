@@ -7,6 +7,7 @@
   - `rate <hz>`: sample rate, 8000 to 192000. Default: 48000.
   - `format <f32|i32|i24|i16|u8>`: sample format. Default: `f32`.
   - `channels <mono|stereo>`: channel layout. Default: `stereo`.
+  - `tail <ms>`: how long to go on at most after the last tick while something still plays, 0 to 600000. Default: 10000.
   - `out <name>`: file name. Default: `<disc>_<listener>.wav`.
 - `header.json` lists the listeners with poses in the recording, and `listener` events of players carry their `eyeHeight`.
 

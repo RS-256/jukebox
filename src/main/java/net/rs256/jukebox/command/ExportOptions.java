@@ -17,36 +17,41 @@ public record ExportOptions(
         int sampleRate,
         int channels,
         WavFormat format,
+        int tailMaxMs,
         @Nullable String out
 ) {
     public static ExportOptions of(String disc) {
         RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
-        return new ExportOptions(disc, null, settings.sampleRate(), settings.channels(), settings.format(), null);
+        return new ExportOptions(disc, null, settings.sampleRate(), settings.channels(), settings.format(), settings.tailMaxMs(), null);
     }
 
     public ExportOptions withListener(String listener) {
-        return new ExportOptions(this.disc, listener, this.sampleRate, this.channels, this.format, this.out);
+        return new ExportOptions(this.disc, listener, this.sampleRate, this.channels, this.format, this.tailMaxMs, this.out);
     }
 
     public ExportOptions withSampleRate(int sampleRate) {
-        return new ExportOptions(this.disc, this.listener, sampleRate, this.channels, this.format, this.out);
+        return new ExportOptions(this.disc, this.listener, sampleRate, this.channels, this.format, this.tailMaxMs, this.out);
     }
 
     public ExportOptions withChannels(int channels) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, channels, this.format, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, channels, this.format, this.tailMaxMs, this.out);
     }
 
     public ExportOptions withFormat(WavFormat format) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, format, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, format, this.tailMaxMs, this.out);
+    }
+
+    public ExportOptions withTailMaxMs(int tailMaxMs) {
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, tailMaxMs, this.out);
     }
 
     public ExportOptions withOut(String out) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.tailMaxMs, out);
     }
 
     public RenderScheduler.Settings settings() {
         RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
-        return new RenderScheduler.Settings(this.sampleRate, this.channels, this.format, settings.tailMaxMs(), settings.applyRangeFilter());
+        return new RenderScheduler.Settings(this.sampleRate, this.channels, this.format, this.tailMaxMs, settings.applyRangeFilter());
     }
 
     /** {@code out} with {@code .wav}, or {@code <disc>_<listener>.wav} with the listener in use */
