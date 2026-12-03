@@ -69,6 +69,7 @@ public final class JukeboxClientCommand {
                 .build();
         disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000),
                 (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
+        disc.addChild(choice(disc, "format", FORMATS, ExportOptions::withFormat));
         disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
         disc.addChild(option(disc, "out", StringArgumentType.string(),
                 (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
