@@ -16,6 +16,9 @@ import net.rs256.jukebox.client.ClientDiscs;
 import net.rs256.jukebox.client.ExportJob;
 import net.rs256.jukebox.client.LoopbackHost;
 import net.rs256.jukebox.client.RenderScheduler;
+import net.rs256.jukebox.disc.DiscContainer;
+import net.rs256.jukebox.disc.Header;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,7 +34,7 @@ import java.util.function.BiFunction;
  * {@code disc export <disc> [options...]} reads its options like {@code /execute}: every option value redirects
  * back to {@code <disc>}, whose children are the options, so they come in any order and any number, the last one
  * of a kind winning. What was read so far travels in an {@link ExportOptionSource}.
- * The listener is the disc's own choice, see {@link RenderScheduler#defaultListener}.
+ * Without {@code listener <id>} the disc's own choice is used, see {@link RenderScheduler#defaultListener}.
  */
 public final class JukeboxClientCommand {
     private static final Map<String, WavFormat> FORMATS = new LinkedHashMap<>();
@@ -59,6 +62,26 @@ public final class JukeboxClientCommand {
         return builder.buildFuture();
     };
 
+    /**
+     * From the header; a disc from before 0.2.0 has none to offer. Suggestions get the context of the first
+     * segment even after a redirect, so {@code <disc>} is there.
+     */
+    private static final SuggestionProvider<FabricClientCommandSource> LISTENERS = (context, builder) -> {
+        Path disc = ClientDiscs.find(StringArgumentType.getString(context, "disc"));
+        if (disc != null) {
+            try {
+                for (Header.Listener listener : DiscContainer.readHeader(disc).listeners()) {
+                    if (listener.id().startsWith(builder.getRemainingLowerCase())) {
+                        builder.suggest(listener.id());
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                // nothing to suggest from a disc that cannot be read
+            }
+        }
+        return builder.buildFuture();
+    };
+
     private JukeboxClientCommand() {
     }
 
@@ -67,11 +90,13 @@ public final class JukeboxClientCommand {
                 .suggests(DISCS)
                 .executes(context -> export(context.getSource(), options(context)))
                 .build();
-        disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000),
+        disc.addChild(option(disc, "listener", StringArgumentType.word(), LISTENERS,
+                (options, context) -> options.withListener(StringArgumentType.getString(context, "value"))));
+        disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000), null,
                 (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
         disc.addChild(choice(disc, "format", FORMATS, ExportOptions::withFormat));
         disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
-        disc.addChild(option(disc, "out", StringArgumentType.string(),
+        disc.addChild(option(disc, "out", StringArgumentType.string(), null,
                 (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
 
         dispatcher.register(ClientCommandManager.literal("c" + JukeboxMod.MOD_ID)
@@ -88,10 +113,12 @@ public final class JukeboxClientCommand {
             ArgumentCommandNode<FabricClientCommandSource, String> disc,
             String name,
             ArgumentType<T> type,
+            @Nullable SuggestionProvider<FabricClientCommandSource> suggestions,
             BiFunction<ExportOptions, CommandContext<FabricClientCommandSource>, ExportOptions> apply
     ) {
         return ClientCommandManager.literal(name)
                 .then(ClientCommandManager.argument("value", type)
+                        .suggests(suggestions)
                         .executes(context -> export(context.getSource(), apply.apply(options(context), context)))
                         .redirect(disc, context -> source(context, apply.apply(options(context), context)))
                 )
@@ -145,17 +172,19 @@ public final class JukeboxClientCommand {
             source.sendError(Messages.translatable("jukebox.command.export.unsupported", options.sampleRate(), options.channels()));
             return 0;
         }
-        String listener;
-        try {
-            listener = RenderScheduler.defaultListener(disc, source.getClient().getUser().getProfileId());
-        } catch (IOException | RuntimeException e) {
-            JukeboxMod.LOGGER.error("Could not read {}", disc, e);
-            source.sendError(Messages.translatable("jukebox.command.disc.failed", name, String.valueOf(e.getMessage())));
-            return 0;
-        }
+        String listener = options.listener();
         if (listener == null) {
-            source.sendError(Messages.translatable("jukebox.command.export.no_listener", name));
-            return 0;
+            try {
+                listener = RenderScheduler.defaultListener(disc, source.getClient().getUser().getProfileId());
+            } catch (IOException | RuntimeException e) {
+                JukeboxMod.LOGGER.error("Could not read {}", disc, e);
+                source.sendError(Messages.translatable("jukebox.command.disc.failed", name, String.valueOf(e.getMessage())));
+                return 0;
+            }
+            if (listener == null) {
+                source.sendError(Messages.translatable("jukebox.command.export.no_listener", name));
+                return 0;
+            }
         }
         String fileName = options.fileName(listener);
         Path wav = ClientDiscs.resolve(ClientDiscs.exportDir(), fileName);

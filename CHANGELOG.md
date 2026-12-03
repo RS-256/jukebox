@@ -2,7 +2,12 @@
 
 ### Added
 
-- `/cjukebox disc export <disc> [rate <hz>] [format <f32|i32|i24|i16|u8>] [channels <mono|stereo>] [out <name>]`: renders a disc into `.minecraft/jukebox/exports/` (48 kHz, 32-bit float and stereo unless `rate`, `format` and `channels` say otherwise) as the listener heard it, through the game's own sound engine. The file is `<disc>_<listener>.wav` unless `out` names it; an existing file is never overwritten. Your own listener is used, else the first one of the disc. Discs are looked up in `.minecraft/jukebox/discs/` and, in singleplayer, in the open world.
+- `/cjukebox disc export <disc> [option]`: renders a disc into `.minecraft/jukebox/exports/` as the listener heard it, through the game's own sound engine. Discs are looked up in `.minecraft/jukebox/discs/` and, in singleplayer, in the open world. An existing file is never overwritten. Options come in any order, the last one of a kind wins:
+  - `listener <id>`: whose ears to use. Default: your own listener, else the first one of the disc.
+  - `rate <hz>`: sample rate, 8000 to 192000. Default: 48000.
+  - `format <f32|i32|i24|i16|u8>`: sample format. Default: `f32`.
+  - `channels <mono|stereo>`: channel layout. Default: `stereo`.
+  - `out <name>`: file name. Default: `<disc>_<listener>.wav`.
 - `header.json` lists the listeners with poses in the recording, and `listener` events of players carry their `eyeHeight`.
 
 ## [0.1.0] - 2026-11-09
