@@ -82,11 +82,64 @@ unzip -p my_take.disc ticks.json
 
 `ticks.json` holds one tick per line.
 
+## Exporting
+
+```
+/cjukebox disc export <disc> [<option> ...]
+```
+
+`/cjukebox` runs on your own client, so exporting needs the mod there.
+The disc is played through the game's own sound engine, but into a WAV file instead of the speakers,
+so the file sounds like what the listener would have heard: your sound settings, Directional Audio
+and mods that change how sounds play all apply.
+
+- Discs are looked up in `.minecraft/jukebox/discs/` and, in singleplayer, in the open world's
+  `jukebox/discs/`. To export a recording from a server, copy its `.disc` into `.minecraft/jukebox/discs/`.
+- The file is written to `.minecraft/jukebox/exports/`. An existing file is never overwritten.
+- The export runs a little every tick, so the game keeps going. Progress is shown above the hotbar
+  and the result in the chat. The game makes no sound until it ends. Only one export runs at a time,
+  and closing the game stops it and deletes the unfinished file.
+- With the same disc, options, sound settings and mods, the file comes out the same, byte for byte.
+
+### Options
+
+Options come in any order, the last one of a kind wins.
+
+```
+/cjukebox disc export my_take listener stage rate 44100 format i16
+/cjukebox disc export my_take volume music 0 volume record 1 out my_take_records
+```
+
+| Option                       | Values                           | Default                                                   |
+|------------------------------|----------------------------------|-----------------------------------------------------------|
+| `listener <id>`              | a listener of the disc           | the one that followed you, else the first one of the disc |
+| `rate <hz>`                  | 8000 ~ 192000 `integer`          | 48000                                                     |
+| `format <format>`            | `f32`, `i32`, `i24`, `i16`, `u8` | `f32`                                                     |
+| `channels <channels>`        | `mono`, `stereo`                 | `stereo`                                                  |
+| `volume <category> <volume>` | 0.0 ~ 1.0 `float`                | your sound settings                                       |
+| `tail <ms>`                  | 0 ~ 600000 `integer`             | 10000                                                     |
+| `range-filter <bool>`        | `boolean`; `true` or `false`     | `true`                                                    |
+| `out <name>`                 | a file name as `string`          | `<disc>_<listener>`                                       |
+
+- `listener`: the ids are suggested from the disc. Discs from 0.1.0 do not list them, so type the id;
+  without one, the first listener with a pose is used. Sounds sent only to some players are heard by a
+  `player` listener among them, and never by a `pos` listener. Discs from 0.1.0 do not tell which kind a
+  listener is, so there every listener hears them.
+- `volume`: the categories are those of the sound settings: `master`, `music`, `record`, `weather`, `block`,
+  `hostile`, `neutral`, `player`, `ambient`, `voice` and `ui`. `master` scales the others, as in the game.
+  The settings are read when the export starts; moving a slider during an export does not change it.
+- `tail`: after the last tick, the export goes on while something still plays, but no longer than this.
+- `range-filter`: with `true`, only what reached the listener in the game is played: sounds within their range
+  and in the same dimension, and `/playsound` out of range moved next to the listener at its `minVolume`.
+  With `false`, every sound is played where it was recorded, except those sent only to other players.
+  Far sounds still fade with distance.
+- `out`: `.wav` is added when missing. Folders are not allowed.
+
 
 ## feature works
 
 ```
-[ ] client cli export
+[x] client cli export
 [ ] client gui export
 [ ] configurable export setting
 [ ] recovering
