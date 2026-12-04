@@ -2,6 +2,7 @@ package net.rs256.jukebox.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -98,6 +99,8 @@ public final class JukeboxClientCommand {
         disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
         disc.addChild(option(disc, "tail", IntegerArgumentType.integer(0, 600000), null,
                 (options, context) -> options.withTailMaxMs(IntegerArgumentType.getInteger(context, "value"))));
+        disc.addChild(option(disc, "range-filter", BoolArgumentType.bool(), null,
+                (options, context) -> options.withApplyRangeFilter(BoolArgumentType.getBool(context, "value"))));
         disc.addChild(option(disc, "out", StringArgumentType.string(), null,
                 (options, context) -> options.withOut(StringArgumentType.getString(context, "value"))));
 
