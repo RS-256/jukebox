@@ -2,13 +2,19 @@ package net.rs256.jukebox.command;
 
 import net.rs256.jukebox.audio.WavFormat;
 import net.rs256.jukebox.client.RenderScheduler;
+import net.minecraft.sounds.SoundSource;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * What {@code /cjukebox disc export} was asked for. Options left out keep the defaults of
  * {@link RenderScheduler.Settings#DEFAULT} until there is a config.
  *
  * @param listener null to let {@link RenderScheduler#defaultListener} pick one
+ * @param volumes  category volumes asked for; the others come from the sound options
  * @param out      file name in the exports directory, or null for {@code <disc>_<listener>.wav}
  */
 public record ExportOptions(
@@ -17,45 +23,53 @@ public record ExportOptions(
         int sampleRate,
         int channels,
         WavFormat format,
+        Map<SoundSource, Float> volumes,
         int tailMaxMs,
         boolean applyRangeFilter,
         @Nullable String out
 ) {
     public static ExportOptions of(String disc) {
         RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
-        return new ExportOptions(disc, null, settings.sampleRate(), settings.channels(), settings.format(), settings.tailMaxMs(), settings.applyRangeFilter(), null);
+        return new ExportOptions(disc, null, settings.sampleRate(), settings.channels(), settings.format(), settings.volumes(), settings.tailMaxMs(), settings.applyRangeFilter(), null);
     }
 
     public ExportOptions withListener(String listener) {
-        return new ExportOptions(this.disc, listener, this.sampleRate, this.channels, this.format, this.tailMaxMs, this.applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, listener, this.sampleRate, this.channels, this.format, this.volumes, this.tailMaxMs, this.applyRangeFilter, this.out);
     }
 
     public ExportOptions withSampleRate(int sampleRate) {
-        return new ExportOptions(this.disc, this.listener, sampleRate, this.channels, this.format, this.tailMaxMs, this.applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, this.listener, sampleRate, this.channels, this.format, this.volumes, this.tailMaxMs, this.applyRangeFilter, this.out);
     }
 
     public ExportOptions withChannels(int channels) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, channels, this.format, this.tailMaxMs, this.applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, channels, this.format, this.volumes, this.tailMaxMs, this.applyRangeFilter, this.out);
     }
 
     public ExportOptions withFormat(WavFormat format) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, format, this.tailMaxMs, this.applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, format, this.volumes, this.tailMaxMs, this.applyRangeFilter, this.out);
+    }
+
+    public ExportOptions withVolume(SoundSource source, float volume) {
+        Map<SoundSource, Float> volumes = new EnumMap<>(SoundSource.class);
+        volumes.putAll(this.volumes);
+        volumes.put(source, volume);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, Collections.unmodifiableMap(volumes), this.tailMaxMs, this.applyRangeFilter, this.out);
     }
 
     public ExportOptions withTailMaxMs(int tailMaxMs) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, tailMaxMs, this.applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.volumes, tailMaxMs, this.applyRangeFilter, this.out);
     }
 
     public ExportOptions withApplyRangeFilter(boolean applyRangeFilter) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.tailMaxMs, applyRangeFilter, this.out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.volumes, this.tailMaxMs, applyRangeFilter, this.out);
     }
 
     public ExportOptions withOut(String out) {
-        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.tailMaxMs, this.applyRangeFilter, out);
+        return new ExportOptions(this.disc, this.listener, this.sampleRate, this.channels, this.format, this.volumes, this.tailMaxMs, this.applyRangeFilter, out);
     }
 
     public RenderScheduler.Settings settings() {
-        return new RenderScheduler.Settings(this.sampleRate, this.channels, this.format, this.tailMaxMs, this.applyRangeFilter);
+        return new RenderScheduler.Settings(this.sampleRate, this.channels, this.format, this.volumes, this.tailMaxMs, this.applyRangeFilter);
     }
 
     /** {@code out} with {@code .wav}, or {@code <disc>_<listener>.wav} with the listener in use */

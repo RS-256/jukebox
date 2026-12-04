@@ -2,11 +2,13 @@ package net.rs256.jukebox.client.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.client.Options;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
 import net.rs256.jukebox.client.LoopbackHost;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,7 +39,9 @@ public abstract class SoundEngineMixin {
                     "queueTickingSound",
                     "updateSource",
                     "pauseAllExcept",
-                    "resume"
+                    "resume",
+                    "updateCategoryVolume",
+                    "refreshCategoryVolume"
             },
             at = @At("HEAD"),
             cancellable = true
@@ -54,6 +58,15 @@ public abstract class SoundEngineMixin {
         if (LoopbackHost.isActive()) {
             cir.setReturnValue(false);
         }
+    }
+
+    /** The volumes the export started with, see {@link LoopbackHost#finalVolume}. */
+    @WrapOperation(method = "calculateVolume(FLnet/minecraft/sounds/SoundSource;)F", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getFinalSoundSourceVolume(Lnet/minecraft/sounds/SoundSource;)F"))
+    private float jukebox$exportVolume(Options options, SoundSource source, Operation<Float> original) {
+        if (LoopbackHost.isActive()) {
+            return LoopbackHost.finalVolume(source);
+        }
+        return original.call(options, source);
     }
 
     /** Opened on an IO thread otherwise, so the stream would start at a varying point. */

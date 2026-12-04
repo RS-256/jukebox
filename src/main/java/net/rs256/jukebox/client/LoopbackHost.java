@@ -1,6 +1,7 @@
 package net.rs256.jukebox.client;
 
 import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.sounds.SoundSource;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTLoopback;
@@ -9,11 +10,16 @@ import org.lwjgl.system.MemoryStack;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * Runs the client's own sound engine on an OpenAL loopback device instead of the speakers, so its output can
  * be rendered sample by sample. Between {@link #enter} and {@link #exit} the game makes no sound.
  * Switching reloads the sound engine, which stops every playing sound.
+ * <p>
+ * While entered, the category volumes are the ones given to {@link #enter} instead of the sound options, so moving
+ * a slider in the middle of an export changes nothing.
  */
 public final class LoopbackHost {
     private record Format(int sampleRate, int alcChannels) {
@@ -21,6 +27,7 @@ public final class LoopbackHost {
 
     private static @Nullable Format format;
     private static int channels;
+    private static Map<SoundSource, Float> volumes = Map.of();
     private static long device;
     private static boolean driving;
 
@@ -62,10 +69,11 @@ public final class LoopbackHost {
 
     /**
      * @param channels 1 or 2
+     * @param volumes  the volume of every category, as on the sound options screen
      * @throws IllegalStateException    if already entered, or the sound engine could not start on the loopback device
      * @throws IllegalArgumentException if the format is not supported
      */
-    public static void enter(SoundManager soundManager, int sampleRate, int channels) {
+    public static void enter(SoundManager soundManager, int sampleRate, int channels, Map<SoundSource, Float> volumes) {
         if (format != null) {
             throw new IllegalStateException("already on the loopback device");
         }
@@ -74,11 +82,13 @@ public final class LoopbackHost {
         }
         format = new Format(sampleRate, alcChannels(channels));
         LoopbackHost.channels = channels;
+        LoopbackHost.volumes = new EnumMap<>(volumes);
         drive(soundManager::reload);
 
         if (!isCurrentContextOnDevice()) {
             format = null;
             device = 0L;
+            LoopbackHost.volumes = Map.of();
             soundManager.reload();
             throw new IllegalStateException("the sound engine did not start on the loopback device");
         }
@@ -91,7 +101,18 @@ public final class LoopbackHost {
         }
         format = null;
         device = 0L;
+        volumes = Map.of();
         soundManager.reload();
+    }
+
+    /** {@code Options#getFinalSoundSourceVolume} with the volumes given to {@link #enter}. */
+    public static float finalVolume(SoundSource source) {
+        float volume = volumes.getOrDefault(source, 1.0f);
+        if (source == SoundSource.MASTER) {
+            return volume;
+        } else {
+            return volume * volumes.getOrDefault(SoundSource.MASTER, 1.0f);
+        }
     }
 
     /**

@@ -1,6 +1,7 @@
 package net.rs256.jukebox.client;
 
 import com.mojang.blaze3d.audio.ListenerTransform;
+import net.minecraft.client.Options;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
@@ -26,7 +27,9 @@ import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -43,11 +46,16 @@ import java.util.UUID;
  * Call it from the client thread.
  */
 public final class RenderScheduler implements AutoCloseable {
-    /** @param applyRangeFilter false plays every sound as recorded, {@code targets} still apply */
+    /**
+     * @param volumes          category volumes in place of the sound options; the others are taken from the options
+     *                         when the export starts
+     * @param applyRangeFilter false plays every sound as recorded, {@code targets} still apply
+     */
     public record Settings(
             int sampleRate,
             int channels,
             WavFormat format,
+            Map<SoundSource, Float> volumes,
             int tailMaxMs,
             boolean applyRangeFilter
     ) {
@@ -55,6 +63,7 @@ public final class RenderScheduler implements AutoCloseable {
                 48000,
                 2,
                 WavFormat.PCM_F32,
+                Map.of(),
                 10000,
                 true
         );
@@ -99,9 +108,10 @@ public final class RenderScheduler implements AutoCloseable {
     /**
      * Enters the loopback device, loads every sound of {@code disc} and opens {@code wav}.
      * Before the listener first shows up, its first pose is used.
+     * @param options the sound options, for the category volumes {@code settings} leaves out
      * @throws IllegalArgumentException if {@code disc} has no pose of {@code listenerId}, or the format is not supported
      */
-    public static RenderScheduler open(SoundManager soundManager, Path disc, String listenerId, Path wav, Settings settings) throws IOException {
+    public static RenderScheduler open(SoundManager soundManager, Options options, Path disc, String listenerId, Path wav, Settings settings) throws IOException {
         Header header = DiscContainer.readHeader(disc);
         List<SoundInstance> preload = new ArrayList<>();
         Set<String> skipped = new TreeSet<>();
@@ -130,7 +140,11 @@ public final class RenderScheduler implements AutoCloseable {
             JukeboxMod.LOGGER.warn("Skipping sounds with an invalid id or category: {}", skipped);
         }
 
-        LoopbackHost.enter(soundManager, settings.sampleRate(), settings.channels());
+        Map<SoundSource, Float> volumes = new EnumMap<>(SoundSource.class);
+        for (SoundSource source : SoundSource.values()) {
+            volumes.put(source, settings.volumes().getOrDefault(source, options.getSoundSourceVolume(source)));
+        }
+        LoopbackHost.enter(soundManager, settings.sampleRate(), settings.channels(), volumes);
         DiscReader ticks = null;
         try {
             SoundEngineDriver driver = new SoundEngineDriver(soundManager);

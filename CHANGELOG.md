@@ -7,6 +7,7 @@
   - `rate <hz>`: sample rate, 8000 to 192000. Default: 48000.
   - `format <f32|i32|i24|i16|u8>`: sample format. Default: `f32`.
   - `channels <mono|stereo>`: channel layout. Default: `stereo`.
+  - `volume <category> <volume>`: volume of a category, 0.0 to 1.0, in place of the sound settings. Categories: `master`, `music`, `record`, `weather`, `block`, `hostile`, `neutral`, `player`, `ambient`, `voice`, `ui`. Default: the sound settings when the export starts; changing them during an export does not change it.
   - `tail <ms>`: how long to go on at most after the last tick while something still plays, 0 to 600000. Default: 10000.
   - `range-filter <bool>`: whether to apply the game's range and dimension checks, which decide what reaches the listener. `false` plays every sound as recorded, except those sent to other players only. Default: `true`.
   - `out <name>`: file name. Default: `<disc>_<listener>.wav`.

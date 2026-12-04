@@ -3,6 +3,7 @@ package net.rs256.jukebox.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -11,6 +12,7 @@ import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.sounds.SoundSource;
 import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.audio.WavFormat;
 import net.rs256.jukebox.client.ClientDiscs;
@@ -97,6 +99,12 @@ public final class JukeboxClientCommand {
                 (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
         disc.addChild(choice(disc, "format", FORMATS, ExportOptions::withFormat));
         disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
+        LiteralCommandNode<FabricClientCommandSource> volume = ClientCommandManager.literal("volume").build();
+        for (SoundSource category : SoundSource.values()) {
+            volume.addChild(option(disc, category.getName(), FloatArgumentType.floatArg(0.0f, 1.0f), null,
+                    (options, context) -> options.withVolume(category, FloatArgumentType.getFloat(context, "value"))));
+        }
+        disc.addChild(volume);
         disc.addChild(option(disc, "tail", IntegerArgumentType.integer(0, 600000), null,
                 (options, context) -> options.withTailMaxMs(IntegerArgumentType.getInteger(context, "value"))));
         disc.addChild(option(disc, "range-filter", BoolArgumentType.bool(), null,
@@ -205,7 +213,7 @@ public final class JukeboxClientCommand {
         RenderScheduler.Settings settings = options.settings();
         RenderScheduler scheduler;
         try {
-            scheduler = RenderScheduler.open(source.getClient().getSoundManager(), disc, listener, wav, settings);
+            scheduler = RenderScheduler.open(source.getClient().getSoundManager(), source.getClient().options, disc, listener, wav, settings);
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Could not start exporting {}", disc, e);
             source.sendError(Messages.translatable("jukebox.export.failed", wav.getFileName().toString(), String.valueOf(e.getMessage())));
