@@ -15,7 +15,7 @@ import org.slf4j.Logger;
 
 public class JukeboxMod implements ModInitializer {
     public static final String MOD_ID = "jukebox";
-    public static final String VERSION = /*$ mod_version*/ "0.1.0";
+    public static final String VERSION = /*$ mod_version*/ "0.2.0";
     public static final String MINECRAFT = /*$ minecraft*/ "1.21.11";
 
     //? if <=1.18.2 {

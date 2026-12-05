@@ -1,7 +1,7 @@
 # Mod metadata — shared across all versions
 mod.id      = "jukebox"
 mod.name    = "Jukebox"
-mod.version = "0.1.0"
+mod.version = "0.2.0"
 mod.group   = "net.rs256.jukebox"
 
 # deps. is used dependency resolving,
