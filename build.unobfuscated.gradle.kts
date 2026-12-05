@@ -102,9 +102,12 @@ tasks {
             "fabricApiKey"  to fabricApiKey,
             "accesswidener" to accesswidener
         )
+        // without them a new mod.version leaves the processed fabric.mod.json up to date
+        inputs.properties(props)
         filesMatching("fabric.mod.json") { expand(props) }
 
         val mixinJava = "JAVA_${requiredJava.majorVersion}"
+        inputs.property("java", mixinJava)
         filesMatching("*.mixins.json") {
             expand(mapOf("java" to mixinJava))
         }
