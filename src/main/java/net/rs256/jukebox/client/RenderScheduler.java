@@ -59,14 +59,6 @@ public final class RenderScheduler implements AutoCloseable {
             int tailMaxMs,
             boolean applyRangeFilter
     ) {
-        public static final Settings DEFAULT = new Settings(
-                48000,
-                2,
-                WavFormat.PCM_F32,
-                Map.of(),
-                10000,
-                true
-        );
     }
 
     private final SoundManager soundManager;

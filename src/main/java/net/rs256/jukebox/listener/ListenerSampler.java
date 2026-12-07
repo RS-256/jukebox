@@ -27,7 +27,6 @@ public final class ListenerSampler {
      * @param minAngle degrees, for yaw and pitch each
      */
     public record Thresholds(double minMove, float minAngle) {
-        public static final Thresholds DEFAULT = new Thresholds(0.01f, 0.1f);
     }
 
     /**

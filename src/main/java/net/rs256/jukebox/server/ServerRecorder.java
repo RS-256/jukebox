@@ -12,6 +12,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.LevelResource;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.config.ConfigStore;
+import net.rs256.jukebox.config.JukeboxConfig;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.DiscWriter;
 import net.rs256.jukebox.disc.Header;
@@ -39,6 +41,8 @@ import java.util.stream.Stream;
 /**
  * Starts and ends server recordings. A recording streams into {@code <discDir>/.<name>.recording/}
  * and becomes {@code <discDir>/<name>.disc} on {@link #stop()}. One recording at a time per server.
+ * {@code discDir} is {@code storage.discDir} of the config, in the world directory, as it was when the server started;
+ * the rest of the config is taken when a recording starts.
  * Listeners are flash scope: they are dropped when the next recording ends, whether saved, canceled or failed.
  */
 public final class ServerRecorder {
@@ -53,7 +57,8 @@ public final class ServerRecorder {
     }
 
     /** @param playerNames last seen name of every player a listener found */
-    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started) {
+    /** @param config as it was when the recording started */
+    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started, JukeboxConfig config) {
     }
 
     private final MinecraftServer server;
@@ -63,7 +68,7 @@ public final class ServerRecorder {
 
     private ServerRecorder(MinecraftServer server) {
         this.server = server;
-        this.discDir = server.getWorldPath(LevelResource.ROOT).resolve("jukebox").resolve("discs").normalize();
+        this.discDir = server.getWorldPath(LevelResource.ROOT).resolve(ConfigStore.global().storage().discDir()).normalize();
     }
 
     public static void register() {
@@ -210,7 +215,8 @@ public final class ServerRecorder {
         TickClock clock = new TickClock(this.server.tickRateManager());
         writer.beginTick(clock.tick());
         writer.add(clock.initialEvent());
-        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(ListenerSampler.Thresholds.DEFAULT), new HashMap<>(), started);
+        JukeboxConfig config = ConfigStore.global();
+        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(config.recording().listenerUpdate()), new HashMap<>(), started, config);
         JukeboxMod.LOGGER.info("Started recording {}", name);
         return new Status(name, started, clock.tick());
     }
@@ -227,7 +233,7 @@ public final class ServerRecorder {
         this.listeners.clear();
         recording.writer().endTick();
         Header header = recording.writer().finish(recording.clock().tick(), headerListeners(recording));
-        DiscContainer.pack(recording.recordingDir(), header, recording.disc(), DiscContainer.Codec.DEFLATE);
+        DiscContainer.pack(recording.recordingDir(), header, recording.disc(), recording.config().storage().codec());
         DiscContainer.deleteRecording(recording.recordingDir());
         JukeboxMod.LOGGER.info("Saved recording {} to {}", recording.name(), recording.disc());
         return recording.disc();

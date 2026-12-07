@@ -22,6 +22,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.Header;
 import net.rs256.jukebox.listener.ListenerDefinition;
@@ -507,7 +508,7 @@ public final class JukeboxCommand {
             if (toJson) {
                 DiscContainer.toJson(from, to);
             } else {
-                DiscContainer.fromJson(from, to, DiscContainer.Codec.DEFLATE);
+                DiscContainer.fromJson(from, to, ConfigStore.global().storage().codec());
             }
         } catch (FileAlreadyExistsException e) {
             source.sendFailure(Messages.translatable("jukebox.command.disc.exists", to.getFileName().toString()));

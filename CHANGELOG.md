@@ -1,3 +1,15 @@
+## Unreleased
+
+### Added
+
+- `config/jukebox/jukebox.json`: the global config, read when the game starts and written with the defaults if it is missing. A missing key keeps its default; invalid values and unknown keys are reported in the log and ignored. Comments are allowed.
+  - `recording.listenerUpdate.minMove` / `minAngle`: how far a listener moves (blocks) or turns (degrees) before its pose is recorded again. Default: `0.01` / `0.1`.
+  - `export.sampleRate` / `format` / `channels` / `applyRangeFilter` / `tailMaxMs`: defaults of the export options `rate` / `format` / `channels` / `range-filter` / `tail`.
+  - `export.volumes`: category volumes in place of the sound settings, like `{"record": 0.5}`; the `volume` option still wins. `null` uses the sound settings. Default: `null`.
+  - `export.outputDir`: where exports are written, relative to `.minecraft`. Default: `jukebox/exports`.
+  - `storage.discDir`: where discs are recorded, relative to the world, and also looked up from `.minecraft` for exports. Default: `jukebox/discs`.
+  - `storage.codec`: `deflate` or `raw`, for the discs written by recording and `convert`. Default: `deflate`.
+
 ## v0.2.0 - 2026-12-05
 
 ### Added

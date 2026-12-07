@@ -3,6 +3,7 @@ package net.rs256.jukebox.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.level.storage.LevelResource;
+import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.server.ServerRecorder;
 import org.jspecify.annotations.Nullable;
 
@@ -16,24 +17,29 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * Where the client finds discs and writes exports: {@code .minecraft/jukebox/discs/}, and in singleplayer also
- * the discs of the open world, so a recording made there needs no copying. The first directory wins on a name.
+ * Where the client finds discs and writes exports: {@code storage.discDir} of the config in the game directory
+ * ({@code .minecraft/jukebox/discs/}), and in singleplayer also in the open world, so a recording made there needs
+ * no copying. The first directory wins on a name. Exports go to {@code export.outputDir}.
  */
 public final class ClientDiscs {
     private ClientDiscs() {
     }
 
     public static Path exportDir() {
-        return Minecraft.getInstance().gameDirectory.toPath().resolve("jukebox").resolve("exports").normalize();
+        return Minecraft.getInstance().gameDirectory.toPath().resolve(ConfigStore.global().export().outputDir()).normalize();
     }
 
     public static List<Path> discDirs() {
         List<Path> dirs = new ArrayList<>();
         Minecraft minecraft = Minecraft.getInstance();
-        dirs.add(minecraft.gameDirectory.toPath().resolve("jukebox").resolve("discs").normalize());
+        String discDir = ConfigStore.global().storage().discDir();
+        dirs.add(minecraft.gameDirectory.toPath().resolve(discDir).normalize());
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (server != null) {
-            dirs.add(server.getWorldPath(LevelResource.ROOT).resolve("jukebox").resolve("discs").normalize());
+            Path worldDir = server.getWorldPath(LevelResource.ROOT).resolve(discDir).normalize();
+            if (!dirs.contains(worldDir)) {
+                dirs.add(worldDir);
+            }
         }
         return dirs;
     }

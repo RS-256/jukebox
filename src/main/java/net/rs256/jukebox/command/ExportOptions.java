@@ -2,6 +2,8 @@ package net.rs256.jukebox.command;
 
 import net.rs256.jukebox.audio.WavFormat;
 import net.rs256.jukebox.client.RenderScheduler;
+import net.rs256.jukebox.config.ConfigStore;
+import net.rs256.jukebox.config.JukeboxConfig;
 import net.minecraft.sounds.SoundSource;
 import org.jspecify.annotations.Nullable;
 
@@ -10,11 +12,10 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * What {@code /cjukebox disc export} was asked for. Options left out keep the defaults of
- * {@link RenderScheduler.Settings#DEFAULT} until there is a config.
+ * What {@code /cjukebox disc export} was asked for. Options left out keep the {@code export} defaults of the config.
  *
  * @param listener null to let {@link RenderScheduler#defaultListener} pick one
- * @param volumes  category volumes asked for; the others come from the sound options
+ * @param volumes  category volumes asked for or set in the config; the others come from the sound options
  * @param out      file name in the exports directory, or null for {@code <disc>_<listener>.wav}
  */
 public record ExportOptions(
@@ -29,8 +30,14 @@ public record ExportOptions(
         @Nullable String out
 ) {
     public static ExportOptions of(String disc) {
-        RenderScheduler.Settings settings = RenderScheduler.Settings.DEFAULT;
-        return new ExportOptions(disc, null, settings.sampleRate(), settings.channels(), settings.format(), settings.volumes(), settings.tailMaxMs(), settings.applyRangeFilter(), null);
+        JukeboxConfig.Export export = ConfigStore.global().export();
+        Map<SoundSource, Float> volumes;
+        if (export.volumes() == null) {
+            volumes = Map.of();
+        } else {
+            volumes = export.volumes();
+        }
+        return new ExportOptions(disc, null, export.sampleRate(), export.channels(), export.format(), volumes, export.tailMaxMs(), export.applyRangeFilter(), null);
     }
 
     public ExportOptions withListener(String listener) {

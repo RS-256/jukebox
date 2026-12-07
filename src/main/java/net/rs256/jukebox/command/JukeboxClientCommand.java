@@ -14,11 +14,11 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.sounds.SoundSource;
 import net.rs256.jukebox.JukeboxMod;
-import net.rs256.jukebox.audio.WavFormat;
 import net.rs256.jukebox.client.ClientDiscs;
 import net.rs256.jukebox.client.ExportJob;
 import net.rs256.jukebox.client.LoopbackHost;
 import net.rs256.jukebox.client.RenderScheduler;
+import net.rs256.jukebox.config.JukeboxConfig;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.Header;
 import org.jspecify.annotations.Nullable;
@@ -26,7 +26,6 @@ import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -40,19 +39,6 @@ import java.util.function.BiFunction;
  * Without {@code listener <id>} the disc's own choice is used, see {@link RenderScheduler#defaultListener}.
  */
 public final class JukeboxClientCommand {
-    private static final Map<String, WavFormat> FORMATS = new LinkedHashMap<>();
-    private static final Map<String, Integer> CHANNELS = new LinkedHashMap<>();
-
-    static {
-        FORMATS.put("f32", WavFormat.PCM_F32);
-        FORMATS.put("i32", WavFormat.PCM_I32);
-        FORMATS.put("i24", WavFormat.PCM_I24);
-        FORMATS.put("i16", WavFormat.PCM_I16);
-        FORMATS.put("u8", WavFormat.PCM_U8);
-        CHANNELS.put("mono", 1);
-        CHANNELS.put("stereo", 2);
-    }
-
     /** Names that need quotes, like the default {@code New World_...}, also match without the opening quote. */
     private static final SuggestionProvider<FabricClientCommandSource> DISCS = (context, builder) -> {
         String remaining = builder.getRemainingLowerCase();
@@ -95,17 +81,17 @@ public final class JukeboxClientCommand {
                 .build();
         disc.addChild(option(disc, "listener", StringArgumentType.word(), LISTENERS,
                 (options, context) -> options.withListener(StringArgumentType.getString(context, "value"))));
-        disc.addChild(option(disc, "rate", IntegerArgumentType.integer(8000, 192000), null,
+        disc.addChild(option(disc, "rate", IntegerArgumentType.integer(JukeboxConfig.MIN_SAMPLE_RATE, JukeboxConfig.MAX_SAMPLE_RATE), null,
                 (options, context) -> options.withSampleRate(IntegerArgumentType.getInteger(context, "value"))));
-        disc.addChild(choice(disc, "format", FORMATS, ExportOptions::withFormat));
-        disc.addChild(choice(disc, "channels", CHANNELS, ExportOptions::withChannels));
+        disc.addChild(choice(disc, "format", JukeboxConfig.FORMATS, ExportOptions::withFormat));
+        disc.addChild(choice(disc, "channels", JukeboxConfig.CHANNELS, ExportOptions::withChannels));
         LiteralCommandNode<FabricClientCommandSource> volume = ClientCommandManager.literal("volume").build();
         for (SoundSource category : SoundSource.values()) {
             volume.addChild(option(disc, category.getName(), FloatArgumentType.floatArg(0.0f, 1.0f), null,
                     (options, context) -> options.withVolume(category, FloatArgumentType.getFloat(context, "value"))));
         }
         disc.addChild(volume);
-        disc.addChild(option(disc, "tail", IntegerArgumentType.integer(0, 600000), null,
+        disc.addChild(option(disc, "tail", IntegerArgumentType.integer(0, JukeboxConfig.MAX_TAIL_MS), null,
                 (options, context) -> options.withTailMaxMs(IntegerArgumentType.getInteger(context, "value"))));
         disc.addChild(option(disc, "range-filter", BoolArgumentType.bool(), null,
                 (options, context) -> options.withApplyRangeFilter(BoolArgumentType.getBool(context, "value"))));
@@ -226,18 +212,9 @@ public final class JukeboxClientCommand {
                 listener,
                 wav.getFileName().toString(),
                 settings.sampleRate(),
-                name(CHANNELS, settings.channels()),
-                name(FORMATS, settings.format())
+                JukeboxConfig.name(JukeboxConfig.CHANNELS, settings.channels()),
+                JukeboxConfig.name(JukeboxConfig.FORMATS, settings.format())
         ));
         return 1;
-    }
-
-    private static <T> String name(Map<String, T> choices, T value) {
-        for (Map.Entry<String, T> choice : choices.entrySet()) {
-            if (choice.getValue().equals(value)) {
-                return choice.getKey();
-            }
-        }
-        return String.valueOf(value);
     }
 }
