@@ -9,7 +9,9 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.storage.LevelResource;
 import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.listener.ListenerSampler;
 import org.jspecify.annotations.Nullable;
@@ -20,22 +22,32 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * The global config, {@code config/jukebox/jukebox.json}, read once when the game starts.
+ * The config files in {@code config/jukebox/}: the global {@code jukebox.json}, read once when the game starts, and
+ * the local {@code world/<level id>.json} and {@code server/<address>.json}, read over the global one.
  * <p>
- * A missing file is written with the defaults. A key that is missing keeps its default; one that is invalid
- * keeps it too, with a warning in the log, and so does an unknown key. A file that cannot be read at all keeps
- * every default and is left as it is. The JSON is read leniently, so comments are allowed.
+ * A missing global file is written with the defaults; a missing local file changes nothing and is not written.
+ * A key that is missing keeps the value under it (the default for the global file, the global value for a local
+ * one); one that is invalid keeps it too, with a warning in the log, and so does an unknown key. A file that cannot
+ * be read at all changes nothing and is left as it is. The JSON is read leniently, so comments are allowed.
  */
 public final class ConfigStore {
     public static final String GLOBAL_FILE = "jukebox.json";
+    public static final String WORLD_DIR = "world";
+    public static final String SERVER_DIR = "server";
+    /** Kept in a local file to tell what it is for when its name had to be changed; not read. */
+    public static final String IDENTITY_KEY = "identity";
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
 
@@ -49,7 +61,75 @@ public final class ConfigStore {
     }
 
     public static Path globalFile() {
-        return FabricLoader.getInstance().getConfigDir().resolve(JukeboxMod.MOD_ID).resolve(GLOBAL_FILE);
+        return directory().resolve(GLOBAL_FILE);
+    }
+
+    /** {@code world/<levelId>.json}; a level id is a directory name already, so it is used as it is. */
+    public static Path worldFile(String levelId) {
+        return directory().resolve(WORLD_DIR).resolve(levelId + ".json");
+    }
+
+    /** {@code server/<address>.json}, see {@link #serverFileName} */
+    public static Path serverFile(String address) {
+        return directory().resolve(SERVER_DIR).resolve(serverFileName(address) + ".json");
+    }
+
+    /**
+     * The save directory name of the world of {@code server}, which is {@code level-name} on a dedicated server.
+     */
+    public static String levelId(MinecraftServer server) {
+        Path name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+        return String.valueOf(name);
+    }
+
+    /**
+     * {@code address} in lower case. When it has characters other than {@code a-z 0-9 . _ -}, or starts with a dot,
+     * those become {@code _} and the first 8 hex digits of the SHA-1 of the lower case address are added after a
+     * {@code -}, so {@code play.example.com:25565} is {@code play.example.com_25565-<sha1>}.
+     */
+    public static String serverFileName(String address) {
+        String lower = address.toLowerCase(Locale.ROOT);
+        StringBuilder name = new StringBuilder(lower.length());
+        boolean changed = false;
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || (c == '.' && i > 0);
+            if (allowed) {
+                name.append(c);
+            } else {
+                name.append('_');
+                changed = true;
+            }
+        }
+        if (!changed && !lower.isEmpty()) {
+            return lower;
+        }
+        try {
+            byte[] sha1 = MessageDigest.getInstance("SHA-1").digest(lower.getBytes(StandardCharsets.UTF_8));
+            return name + "-" + HexFormat.of().formatHex(sha1, 0, 4);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Path directory() {
+        return FabricLoader.getInstance().getConfigDir().resolve(JukeboxMod.MOD_ID);
+    }
+
+    /** {@code base} with {@code file} read over it; {@code base} when the file is missing or cannot be read. */
+    public static JukeboxConfig loadLocal(JukeboxConfig base, Path file) {
+        if (!Files.exists(file)) {
+            return base;
+        }
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            JsonElement root = JsonParser.parseReader(reader);
+            JukeboxConfig config = fromJson(base, root, true, warning -> JukeboxMod.LOGGER.warn("{}: {}", file, warning));
+            JukeboxMod.LOGGER.info("Read the config {}", file);
+            return config;
+        } catch (IOException | JsonParseException e) {
+            JukeboxMod.LOGGER.error("Could not read {}, ignoring it", file, e);
+            return base;
+        }
     }
 
     public static void load() {
@@ -67,7 +147,7 @@ public final class ConfigStore {
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             JsonElement root = JsonParser.parseReader(reader);
-            global = fromJson(root, warning -> JukeboxMod.LOGGER.warn("{}: {}", file, warning));
+            global = fromJson(JukeboxConfig.DEFAULT, root, false, warning -> JukeboxMod.LOGGER.warn("{}: {}", file, warning));
         } catch (IOException | JsonParseException e) {
             JukeboxMod.LOGGER.error("Could not read {}, using the defaults", file, e);
             global = JukeboxConfig.DEFAULT;
@@ -111,42 +191,48 @@ public final class ConfigStore {
         return root;
     }
 
-    /** @param warnings gets {@code <key>: <problem>} for every key that keeps its default for being wrong */
-    public static JukeboxConfig fromJson(JsonElement root, Consumer<String> warnings) {
-        JukeboxConfig defaults = JukeboxConfig.DEFAULT;
+    /**
+     * @param base     the values of the keys that are missing or wrong
+     * @param local    whether {@link #IDENTITY_KEY} is allowed
+     * @param warnings gets {@code <key>: <problem>} for every key that keeps the value of {@code base} for being wrong
+     */
+    public static JukeboxConfig fromJson(JukeboxConfig base, JsonElement root, boolean local, Consumer<String> warnings) {
         Section section = new Section(warnings, "", root);
         JsonElement version = section.get("version");
         if (version != null && !(version instanceof JsonPrimitive primitive && primitive.isNumber() && primitive.getAsDouble() == JukeboxConfig.VERSION)) {
-            warnings.accept("version: " + version + " is not supported, using the defaults");
-            return defaults;
+            warnings.accept("version: " + version + " is not supported, ignoring the file");
+            return base;
+        }
+        if (local) {
+            section.get(IDENTITY_KEY);
         }
 
         Section recording = section.section("recording");
         Section listenerUpdate = recording.section("listenerUpdate");
         ListenerSampler.Thresholds thresholds = new ListenerSampler.Thresholds(
-                listenerUpdate.number("minMove", defaults.recording().listenerUpdate().minMove(), 0.0, Double.MAX_VALUE),
-                (float) listenerUpdate.number("minAngle", defaults.recording().listenerUpdate().minAngle(), 0.0, 360.0)
+                listenerUpdate.number("minMove", base.recording().listenerUpdate().minMove(), 0.0, Double.MAX_VALUE),
+                (float) listenerUpdate.number("minAngle", base.recording().listenerUpdate().minAngle(), 0.0, 360.0)
         );
         listenerUpdate.finish();
         recording.finish();
 
-        JukeboxConfig.Export exportDefaults = defaults.export();
+        JukeboxConfig.Export baseExport = base.export();
         Section export = section.section("export");
         JukeboxConfig.Export exportConfig = new JukeboxConfig.Export(
-                export.integer("sampleRate", exportDefaults.sampleRate(), JukeboxConfig.MIN_SAMPLE_RATE, JukeboxConfig.MAX_SAMPLE_RATE),
-                export.choice("format", JukeboxConfig.FORMATS, exportDefaults.format()),
-                export.choice("channels", JukeboxConfig.CHANNELS, exportDefaults.channels()),
-                export.volumes("volumes", exportDefaults.volumes()),
-                export.bool("applyRangeFilter", exportDefaults.applyRangeFilter()),
-                export.integer("tailMaxMs", exportDefaults.tailMaxMs(), 0, JukeboxConfig.MAX_TAIL_MS),
-                export.path("outputDir", exportDefaults.outputDir())
+                export.integer("sampleRate", baseExport.sampleRate(), JukeboxConfig.MIN_SAMPLE_RATE, JukeboxConfig.MAX_SAMPLE_RATE),
+                export.choice("format", JukeboxConfig.FORMATS, baseExport.format()),
+                export.choice("channels", JukeboxConfig.CHANNELS, baseExport.channels()),
+                export.volumes("volumes", baseExport.volumes()),
+                export.bool("applyRangeFilter", baseExport.applyRangeFilter()),
+                export.integer("tailMaxMs", baseExport.tailMaxMs(), 0, JukeboxConfig.MAX_TAIL_MS),
+                export.path("outputDir", baseExport.outputDir())
         );
         export.finish();
 
         Section storage = section.section("storage");
         JukeboxConfig.Storage storageConfig = new JukeboxConfig.Storage(
-                storage.path("discDir", defaults.storage().discDir()),
-                storage.choice("codec", JukeboxConfig.CODECS, defaults.storage().codec())
+                storage.path("discDir", base.storage().discDir()),
+                storage.choice("codec", JukeboxConfig.CODECS, base.storage().codec())
         );
         storage.finish();
 
@@ -161,7 +247,7 @@ public final class ConfigStore {
         private final JsonObject object;
         private final Set<String> read = new HashSet<>();
 
-        /** {@code element} that is missing, null or not an object reads as an empty one */
+        /** {@code element} that is missing, null or not an object reads as an empty one, which changes nothing */
         private Section(Consumer<String> warnings, String path, @Nullable JsonElement element) {
             this.warnings = warnings;
             this.path = path;
@@ -172,9 +258,9 @@ public final class ConfigStore {
             } else {
                 this.object = new JsonObject();
                 if (path.isEmpty()) {
-                    warnings.accept("expected an object, using the defaults");
+                    warnings.accept("expected an object, ignored");
                 } else {
-                    warnings.accept(path + ": expected an object, using the defaults");
+                    warnings.accept(path + ": expected an object, ignored");
                 }
             }
         }
@@ -198,7 +284,7 @@ public final class ConfigStore {
         }
 
         private void invalid(String key, String expected, JsonElement found) {
-            this.warnings.accept(this.key(key) + ": expected " + expected + ", found " + found + ", using the default");
+            this.warnings.accept(this.key(key) + ": expected " + expected + ", found " + found + ", ignored");
         }
 
         private Section section(String key) {

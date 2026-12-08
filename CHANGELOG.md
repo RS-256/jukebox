@@ -9,6 +9,9 @@
   - `export.outputDir`: where exports are written, relative to `.minecraft`. Default: `jukebox/exports`.
   - `storage.discDir`: where discs are recorded, relative to the world, and also looked up from `.minecraft` for exports. Default: `jukebox/discs`.
   - `storage.codec`: `deflate` or `raw`, for the discs written by recording and `convert`. Default: `deflate`.
+- Local configs over the global one, with the same keys; a key left out keeps the global value. They are only read, never written.
+  - `config/jukebox/world/<world>.json`: for recording in that world (`<world>` is its save directory name, `level-name` on a dedicated server), read when it starts, and for exporting while playing it in singleplayer.
+  - `config/jukebox/server/<address>.json`: for exporting while connected to that server, read on joining. `<address>` is the address in the server list in lower case; when it has characters other than `a-z`, `0-9`, `.`, `_` and `-`, those become `_` and 8 hex digits of its SHA-1 are added, like `play.example.com_25565-55c60581`.
 
 ## v0.2.0 - 2026-12-05
 

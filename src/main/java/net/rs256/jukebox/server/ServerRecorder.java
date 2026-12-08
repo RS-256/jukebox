@@ -41,8 +41,8 @@ import java.util.stream.Stream;
 /**
  * Starts and ends server recordings. A recording streams into {@code <discDir>/.<name>.recording/}
  * and becomes {@code <discDir>/<name>.disc} on {@link #stop()}. One recording at a time per server.
- * {@code discDir} is {@code storage.discDir} of the config, in the world directory, as it was when the server started;
- * the rest of the config is taken when a recording starts.
+ * The config is the global one with {@code world/<level id>.json} over it, read when the server starts;
+ * {@code discDir} is its {@code storage.discDir} in the world directory, and the rest is taken when a recording starts.
  * Listeners are flash scope: they are dropped when the next recording ends, whether saved, canceled or failed.
  */
 public final class ServerRecorder {
@@ -56,19 +56,23 @@ public final class ServerRecorder {
     public record Status(String name, Instant started, int ticks) {
     }
 
-    /** @param playerNames last seen name of every player a listener found */
-    /** @param config as it was when the recording started */
+    /**
+     * @param playerNames last seen name of every player a listener found
+     * @param config      as it was when the recording started
+     */
     private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started, JukeboxConfig config) {
     }
 
     private final MinecraftServer server;
+    private final JukeboxConfig config;
     private final Path discDir;
     private final ListenerRegistry listeners = new ListenerRegistry();
     private @Nullable Recording recording;
 
     private ServerRecorder(MinecraftServer server) {
         this.server = server;
-        this.discDir = server.getWorldPath(LevelResource.ROOT).resolve(ConfigStore.global().storage().discDir()).normalize();
+        this.config = ConfigStore.loadLocal(ConfigStore.global(), ConfigStore.worldFile(ConfigStore.levelId(server)));
+        this.discDir = server.getWorldPath(LevelResource.ROOT).resolve(this.config.storage().discDir()).normalize();
     }
 
     public static void register() {
@@ -92,6 +96,11 @@ public final class ServerRecorder {
             throw new IllegalStateException("no server is running");
         }
         return instance;
+    }
+
+    /** The global config with the one of this world over it. */
+    public JukeboxConfig config() {
+        return this.config;
     }
 
     public ListenerRegistry listeners() {
@@ -215,7 +224,7 @@ public final class ServerRecorder {
         TickClock clock = new TickClock(this.server.tickRateManager());
         writer.beginTick(clock.tick());
         writer.add(clock.initialEvent());
-        JukeboxConfig config = ConfigStore.global();
+        JukeboxConfig config = this.config;
         this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(config.recording().listenerUpdate()), new HashMap<>(), started, config);
         JukeboxMod.LOGGER.info("Started recording {}", name);
         return new Status(name, started, clock.tick());

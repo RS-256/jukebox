@@ -3,7 +3,6 @@ package net.rs256.jukebox.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.level.storage.LevelResource;
-import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.server.ServerRecorder;
 import org.jspecify.annotations.Nullable;
 
@@ -17,7 +16,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * Where the client finds discs and writes exports: {@code storage.discDir} of the config in the game directory
+ * Where the client finds discs and writes exports: {@code storage.discDir} of {@link ClientConfig} in the game directory
  * ({@code .minecraft/jukebox/discs/}), and in singleplayer also in the open world, so a recording made there needs
  * no copying. The first directory wins on a name. Exports go to {@code export.outputDir}.
  */
@@ -26,13 +25,13 @@ public final class ClientDiscs {
     }
 
     public static Path exportDir() {
-        return Minecraft.getInstance().gameDirectory.toPath().resolve(ConfigStore.global().export().outputDir()).normalize();
+        return Minecraft.getInstance().gameDirectory.toPath().resolve(ClientConfig.current().export().outputDir()).normalize();
     }
 
     public static List<Path> discDirs() {
         List<Path> dirs = new ArrayList<>();
         Minecraft minecraft = Minecraft.getInstance();
-        String discDir = ConfigStore.global().storage().discDir();
+        String discDir = ClientConfig.current().storage().discDir();
         dirs.add(minecraft.gameDirectory.toPath().resolve(discDir).normalize());
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (server != null) {

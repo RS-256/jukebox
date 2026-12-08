@@ -1,8 +1,8 @@
 package net.rs256.jukebox.command;
 
 import net.rs256.jukebox.audio.WavFormat;
+import net.rs256.jukebox.client.ClientConfig;
 import net.rs256.jukebox.client.RenderScheduler;
-import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.config.JukeboxConfig;
 import net.minecraft.sounds.SoundSource;
 import org.jspecify.annotations.Nullable;
@@ -12,7 +12,8 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * What {@code /cjukebox disc export} was asked for. Options left out keep the {@code export} defaults of the config.
+ * What {@code /cjukebox disc export} was asked for. Options left out keep the {@code export} defaults of
+ * {@link ClientConfig}.
  *
  * @param listener null to let {@link RenderScheduler#defaultListener} pick one
  * @param volumes  category volumes asked for or set in the config; the others come from the sound options
@@ -30,7 +31,7 @@ public record ExportOptions(
         @Nullable String out
 ) {
     public static ExportOptions of(String disc) {
-        JukeboxConfig.Export export = ConfigStore.global().export();
+        JukeboxConfig.Export export = ClientConfig.current().export();
         Map<SoundSource, Float> volumes;
         if (export.volumes() == null) {
             volumes = Map.of();
