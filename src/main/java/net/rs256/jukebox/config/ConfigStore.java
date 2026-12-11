@@ -49,7 +49,7 @@ public final class ConfigStore {
     /** Kept in a local file to tell what it is for when its name had to be changed; not read. */
     public static final String IDENTITY_KEY = "identity";
 
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
+    static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
 
     private static volatile JukeboxConfig global = JukeboxConfig.DEFAULT;
 
@@ -208,6 +208,8 @@ public final class ConfigStore {
         }
 
         Section recording = section.section("recording");
+        // read by ListenerConfig, which keeps the scopes apart
+        recording.get("listeners");
         Section listenerUpdate = recording.section("listenerUpdate");
         ListenerSampler.Thresholds thresholds = new ListenerSampler.Thresholds(
                 listenerUpdate.number("minMove", base.recording().listenerUpdate().minMove(), 0.0, Double.MAX_VALUE),

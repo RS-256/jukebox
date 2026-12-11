@@ -14,6 +14,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.config.JukeboxConfig;
+import net.rs256.jukebox.config.ListenerConfig;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.DiscWriter;
 import net.rs256.jukebox.disc.Header;
@@ -43,7 +44,8 @@ import java.util.stream.Stream;
  * and becomes {@code <discDir>/<name>.disc} on {@link #stop()}. One recording at a time per server.
  * The config is the global one with {@code world/<level id>.json} over it, read when the server starts;
  * {@code discDir} is its {@code storage.discDir} in the world directory, and the rest is taken when a recording starts.
- * Listeners are flash scope: they are dropped when the next recording ends, whether saved, canceled or failed.
+ * Listeners of the global and world configs are read when the server starts; flash ones are dropped when the next
+ * recording ends, whether saved, canceled or failed.
  */
 public final class ServerRecorder {
     public static final String DISC_EXTENSION = ".disc";
@@ -65,14 +67,18 @@ public final class ServerRecorder {
 
     private final MinecraftServer server;
     private final JukeboxConfig config;
+    private final Path localFile;
     private final Path discDir;
     private final ListenerRegistry listeners = new ListenerRegistry();
     private @Nullable Recording recording;
 
     private ServerRecorder(MinecraftServer server) {
         this.server = server;
-        this.config = ConfigStore.loadLocal(ConfigStore.global(), ConfigStore.worldFile(ConfigStore.levelId(server)));
+        this.localFile = ConfigStore.worldFile(ConfigStore.levelId(server));
+        this.config = ConfigStore.loadLocal(ConfigStore.global(), this.localFile);
         this.discDir = server.getWorldPath(LevelResource.ROOT).resolve(this.config.storage().discDir()).normalize();
+        this.listeners.load(ListenerRegistry.Scope.GLOBAL, ListenerConfig.read(ConfigStore.globalFile()));
+        this.listeners.load(ListenerRegistry.Scope.LOCAL, ListenerConfig.read(this.localFile));
     }
 
     public static void register() {
@@ -101,6 +107,18 @@ public final class ServerRecorder {
     /** The global config with the one of this world over it. */
     public JukeboxConfig config() {
         return this.config;
+    }
+
+    /**
+     * The file that keeps the listeners of {@code scope}.
+     * @throws IllegalArgumentException for {@link ListenerRegistry.Scope#FLASH}, which has none
+     */
+    public Path listenerFile(ListenerRegistry.Scope scope) {
+        return switch (scope) {
+            case GLOBAL -> ConfigStore.globalFile();
+            case LOCAL -> this.localFile;
+            case FLASH -> throw new IllegalArgumentException("flash listeners are not written");
+        };
     }
 
     public ListenerRegistry listeners() {
@@ -239,7 +257,7 @@ public final class ServerRecorder {
         Recording recording = this.take();
         recording.packetRecorder().flush();
         this.sampleListeners(recording);
-        this.listeners.clear();
+        this.listeners.clearFlash();
         recording.writer().endTick();
         Header header = recording.writer().finish(recording.clock().tick(), headerListeners(recording));
         DiscContainer.pack(recording.recordingDir(), header, recording.disc(), recording.config().storage().codec());
@@ -255,7 +273,7 @@ public final class ServerRecorder {
      */
     public String cancel() throws IOException {
         Recording recording = this.take();
-        this.listeners.clear();
+        this.listeners.clearFlash();
         recording.writer().close();
         DiscContainer.deleteRecording(recording.recordingDir());
         JukeboxMod.LOGGER.info("Cancelled recording {}", recording.name());
@@ -287,7 +305,7 @@ public final class ServerRecorder {
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Recording {} failed; its .recording/ is left as it is", this.recording.name(), e);
             this.recording = null;
-            this.listeners.clear();
+            this.listeners.clearFlash();
             try {
                 writer.close();
             } catch (IOException closeFailure) {
