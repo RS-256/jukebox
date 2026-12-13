@@ -24,6 +24,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -31,16 +32,20 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * The config files in {@code config/jukebox/}: the global {@code jukebox.json}, read once when the game starts, and
- * the local {@code world/<level id>.json} and {@code server/<address>.json}, read over the global one.
+ * The config files in {@code config/jukebox/}: the global {@code jukebox.json} and the local
+ * {@code world/<level id>.json} and {@code server/<address>.json}, which go over it (see {@link ConfigLayers}).
  * <p>
- * A missing global file is written with the defaults; a missing local file changes nothing and is not written.
+ * Every file is read once into a cache that the server and the client share, and read again by {@link #reload} or
+ * when it is changed through {@link #edit}. A missing global file is written with the defaults when the game starts;
+ * a missing local file is an empty one and is made only by {@link #edit}.
  * A key that is missing keeps the value under it (the default for the global file, the global value for a local
- * one); one that is invalid keeps it too, with a warning in the log, and so does an unknown key. A file that cannot
- * be read at all changes nothing and is left as it is. The JSON is read leniently, so comments are allowed.
+ * one); one that is invalid keeps it too, with a warning in the log when the file is read, and so does an unknown
+ * key. A file that cannot be read at all is an empty one and is left as it is. The JSON is read leniently, so
+ * comments are allowed, but {@link #edit} does not keep them.
  */
 public final class ConfigStore {
     public static final String GLOBAL_FILE = "jukebox.json";
@@ -51,13 +56,23 @@ public final class ConfigStore {
 
     static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
 
-    private static volatile JukeboxConfig global = JukeboxConfig.DEFAULT;
+    /** Never changed once put: an edit puts a new object. */
+    private static final Map<Path, JsonObject> FILES = new ConcurrentHashMap<>();
+    private static final Object EDIT_LOCK = new Object();
+
+    @FunctionalInterface
+    public interface Edit {
+        /** @throws IOException to leave the file as it is */
+        void apply(JsonObject root) throws IOException;
+    }
 
     private ConfigStore() {
     }
 
+    /** The global config, without the local ones. */
     public static JukeboxConfig global() {
-        return global;
+        return fromJson(JukeboxConfig.DEFAULT, file(globalFile()), false, warning -> {
+        });
     }
 
     public static Path globalFile() {
@@ -116,26 +131,52 @@ public final class ConfigStore {
         return FabricLoader.getInstance().getConfigDir().resolve(JukeboxMod.MOD_ID);
     }
 
-    /** {@code base} with {@code file} read over it; {@code base} when the file is missing or cannot be read. */
-    public static JukeboxConfig loadLocal(JukeboxConfig base, Path file) {
-        if (!Files.exists(file)) {
-            return base;
+
+    /** The JSON of {@code file} in the cache, read the first time; an empty object if it is missing or cannot be read. */
+    public static JsonObject file(Path file) {
+        JsonObject cached = FILES.get(file);
+        if (cached != null) {
+            return cached;
         }
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            JsonElement root = JsonParser.parseReader(reader);
-            JukeboxConfig config = fromJson(base, root, true, warning -> JukeboxMod.LOGGER.warn("{}: {}", file, warning));
-            JukeboxMod.LOGGER.info("Read the config {}", file);
-            return config;
-        } catch (IOException | JsonParseException e) {
-            JukeboxMod.LOGGER.error("Could not read {}, ignoring it", file, e);
-            return base;
-        }
+        reload(file);
+        return FILES.getOrDefault(file, new JsonObject());
     }
 
+    /**
+     * Reads {@code file} into the cache again, with its warnings in the log.
+     * @return the number of warnings, or -1 if it could not be read
+     */
+    public static int reload(Path file) {
+        if (!Files.exists(file)) {
+            FILES.put(file, new JsonObject());
+            return 0;
+        }
+        JsonElement root;
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            root = JsonParser.parseReader(reader);
+        } catch (IOException | JsonParseException e) {
+            JukeboxMod.LOGGER.error("Could not read {}, ignoring it", file, e);
+            FILES.put(file, new JsonObject());
+            return -1;
+        }
+        int[] warnings = {0};
+        fromJson(JukeboxConfig.DEFAULT, root, !file.equals(globalFile()), warning -> {
+            warnings[0]++;
+            JukeboxMod.LOGGER.warn("{}: {}", file, warning);
+        });
+        if (root instanceof JsonObject object) {
+            FILES.put(file, object);
+        } else {
+            FILES.put(file, new JsonObject());
+        }
+        JukeboxMod.LOGGER.info("Read the config {}", file);
+        return warnings[0];
+    }
+
+    /** Writes the global file with the defaults if it is missing, then reads it. */
     public static void load() {
         Path file = globalFile();
         if (!Files.exists(file)) {
-            global = JukeboxConfig.DEFAULT;
             try {
                 Files.createDirectories(file.getParent());
                 Files.writeString(file, GSON.toJson(toJson(JukeboxConfig.DEFAULT)) + "\n", StandardCharsets.UTF_8);
@@ -143,15 +184,67 @@ public final class ConfigStore {
             } catch (IOException e) {
                 JukeboxMod.LOGGER.error("Could not write the default config to {}", file, e);
             }
-            return;
         }
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            JsonElement root = JsonParser.parseReader(reader);
-            global = fromJson(JukeboxConfig.DEFAULT, root, false, warning -> JukeboxMod.LOGGER.warn("{}: {}", file, warning));
-        } catch (IOException | JsonParseException e) {
-            JukeboxMod.LOGGER.error("Could not read {}, using the defaults", file, e);
-            global = JukeboxConfig.DEFAULT;
+        reload(file);
+    }
+
+    /**
+     * Reads {@code file} from the disk, changes it with {@code edit}, writes it and puts it in the cache.
+     * A missing file is made with {@code version}, and {@code identity} if given.
+     * @throws IOException if the file cannot be read or written, is not a JSON object, has another {@code version},
+     *                     or {@code edit} refuses
+     */
+    public static void edit(Path file, @Nullable String identity, Edit edit) throws IOException {
+        synchronized (EDIT_LOCK) {
+            JsonObject root;
+            if (Files.exists(file)) {
+                JsonElement element;
+                try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                    element = JsonParser.parseReader(reader);
+                } catch (JsonParseException e) {
+                    throw new IOException("not valid JSON: " + e.getMessage(), e);
+                }
+                if (!(element instanceof JsonObject object)) {
+                    throw new IOException("not a JSON object");
+                }
+                JsonElement version = object.get("version");
+                if (version != null && !version.isJsonNull() && !(version instanceof JsonPrimitive primitive && primitive.isNumber() && primitive.getAsDouble() == JukeboxConfig.VERSION)) {
+                    throw new IOException("version " + version + " is not supported");
+                }
+                root = object;
+            } else {
+                root = new JsonObject();
+                root.addProperty("version", JukeboxConfig.VERSION);
+                if (identity != null) {
+                    root.addProperty(IDENTITY_KEY, identity);
+                }
+            }
+            edit.apply(root);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, GSON.toJson(root) + "\n", StandardCharsets.UTF_8);
+            FILES.put(file, root);
         }
+    }
+
+    /**
+     * The object at {@code path} under {@code root}, made if missing.
+     * @throws IOException if something else is there
+     */
+    static JsonObject object(JsonObject root, String... path) throws IOException {
+        JsonObject object = root;
+        for (int i = 0; i < path.length; i++) {
+            JsonElement child = object.get(path[i]);
+            if (child == null || child.isJsonNull()) {
+                JsonObject created = new JsonObject();
+                object.add(path[i], created);
+                object = created;
+            } else if (child instanceof JsonObject childObject) {
+                object = childObject;
+            } else {
+                throw new IOException(String.join(".", Arrays.copyOf(path, i + 1)) + " is not an object");
+            }
+        }
+        return object;
     }
 
     public static JsonObject toJson(JukeboxConfig config) {

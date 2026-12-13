@@ -1,5 +1,6 @@
 package net.rs256.jukebox.listener;
 
+import net.rs256.jukebox.config.ConfigScope;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
@@ -11,8 +12,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Listeners by id in three {@link Scope}s. For each id the highest scope that has it is the one in effect.
- * Only {@link Scope#FLASH} lives here alone: the others are copies of the config files, which their owner writes.
+ * Listeners by id in the three {@link ConfigScope}s. For each id the highest scope that has it is the one in effect.
+ * Only {@link ConfigScope#FLASH} lives here alone: the others are copies of the config files, which their owner writes.
  * Keeps the order of registration, global first.
  */
 public final class ListenerRegistry {
@@ -22,21 +23,6 @@ public final class ListenerRegistry {
     private static final Pattern INVALID_ID_CHARACTER = Pattern.compile("[^a-z0-9_.-]");
     /** {@code camera} is kept for the client recording's camera listener. */
     private static final Set<String> RESERVED_IDS = Set.of("camera");
-
-    /** Lowest first: a higher scope wins over a lower one with the same id. */
-    public enum Scope {
-        /** {@code config/jukebox/jukebox.json} */
-        GLOBAL,
-        /** {@code config/jukebox/world/<level id>.json} */
-        LOCAL,
-        /** not written anywhere, dropped when the next recording ends */
-        FLASH;
-
-        /** the name in commands and messages */
-        public String id() {
-            return this.name().toLowerCase(Locale.ROOT);
-        }
-    }
 
     public record Entry(ListenerDefinition definition, boolean enabled) {
         public Entry withDefinition(ListenerDefinition definition) {
@@ -48,10 +34,10 @@ public final class ListenerRegistry {
         }
     }
 
-    private final Map<Scope, Map<String, Entry>> scopes = new EnumMap<>(Scope.class);
+    private final Map<ConfigScope, Map<String, Entry>> scopes = new EnumMap<>(ConfigScope.class);
 
     public ListenerRegistry() {
-        for (Scope scope : Scope.values()) {
+        for (ConfigScope scope : ConfigScope.values()) {
             this.scopes.put(scope, new LinkedHashMap<>());
         }
     }
@@ -90,7 +76,7 @@ public final class ListenerRegistry {
     }
 
     /** Replaces everything in {@code scope}, keeping the order of {@code entries}. */
-    public void load(Scope scope, Map<String, Entry> entries) {
+    public void load(ConfigScope scope, Map<String, Entry> entries) {
         Map<String, Entry> map = this.scopes.get(scope);
         map.clear();
         map.putAll(entries);
@@ -100,7 +86,7 @@ public final class ListenerRegistry {
      * Adds to {@code scope}, or replaces there keeping the position in the order.
      * @throws IllegalArgumentException if {@code id} is not valid
      */
-    public void put(Scope scope, String id, Entry entry) {
+    public void put(ConfigScope scope, String id, Entry entry) {
         if (!isValidId(id)) {
             throw new IllegalArgumentException("invalid listener id: " + id);
         }
@@ -108,14 +94,14 @@ public final class ListenerRegistry {
     }
 
     /** @return false if {@code scope} did not have {@code id} */
-    public boolean remove(Scope scope, String id) {
+    public boolean remove(ConfigScope scope, String id) {
         return this.scopes.get(scope).remove(id) != null;
     }
 
     /** The highest scope that has {@code id}, or null. */
-    public @Nullable Scope scopeOf(String id) {
-        Scope found = null;
-        for (Scope scope : Scope.values()) {
+    public @Nullable ConfigScope scopeOf(String id) {
+        ConfigScope found = null;
+        for (ConfigScope scope : ConfigScope.values()) {
             if (this.scopes.get(scope).containsKey(id)) {
                 found = scope;
             }
@@ -125,26 +111,26 @@ public final class ListenerRegistry {
 
     /** The entry in effect, or null. */
     public @Nullable Entry get(String id) {
-        Scope scope = this.scopeOf(id);
+        ConfigScope scope = this.scopeOf(id);
         if (scope == null) {
             return null;
         }
         return this.scopes.get(scope).get(id);
     }
 
-    public @Nullable Entry get(Scope scope, String id) {
+    public @Nullable Entry get(ConfigScope scope, String id) {
         return this.scopes.get(scope).get(id);
     }
 
     /** Read-only view of one scope, in registration order. */
-    public Map<String, Entry> entries(Scope scope) {
+    public Map<String, Entry> entries(ConfigScope scope) {
         return Collections.unmodifiableMap(this.scopes.get(scope));
     }
 
     /** A copy of the entries in effect, global first; an id keeps its place from the lowest scope that has it. */
     public Map<String, Entry> merged() {
         Map<String, Entry> merged = new LinkedHashMap<>();
-        for (Scope scope : Scope.values()) {
+        for (ConfigScope scope : ConfigScope.values()) {
             merged.putAll(this.scopes.get(scope));
         }
         return merged;
@@ -172,6 +158,6 @@ public final class ListenerRegistry {
     }
 
     public void clearFlash() {
-        this.scopes.get(Scope.FLASH).clear();
+        this.scopes.get(ConfigScope.FLASH).clear();
     }
 }

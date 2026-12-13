@@ -25,6 +25,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.config.ConfigLayers;
+import net.rs256.jukebox.config.ConfigScope;
 import net.rs256.jukebox.config.ListenerConfig;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.Header;
@@ -52,6 +54,28 @@ public final class JukeboxCommand {
             suggestDiscs(builder, ServerRecorder.DISC_EXTENSION);
     private static final SuggestionProvider<CommandSourceStack> CONVERTIBLE_DISCS = (context, builder) ->
             suggestDiscs(builder, ServerRecorder.DISC_EXTENSION, ServerRecorder.DISC_JSON_EXTENSION);
+
+    private static final ConfigCommand.Side<CommandSourceStack> CONFIG = new ConfigCommand.Side<>() {
+        @Override
+        public ConfigLayers layers(CommandSourceStack source) {
+            return ServerRecorder.get().configLayers();
+        }
+
+        @Override
+        public int reload(CommandSourceStack source) {
+            return ServerRecorder.get().reloadConfig();
+        }
+
+        @Override
+        public void feedback(CommandSourceStack source, Component message) {
+            source.sendSuccess(() -> message, false);
+        }
+
+        @Override
+        public void failure(CommandSourceStack source, Component message) {
+            source.sendFailure(message);
+        }
+    };
 
     private JukeboxCommand() {
     }
@@ -165,6 +189,7 @@ public final class JukeboxCommand {
                                         )
                                 )
                         )
+                        .then(ConfigCommand.tree(CONFIG))
         );
     }
 
@@ -215,7 +240,7 @@ public final class JukeboxCommand {
             return;
         }
         String id = listeners.uniqueId(player.getGameProfile().name());
-        listeners.put(ListenerRegistry.Scope.FLASH, id, new ListenerRegistry.Entry(definition, true));
+        listeners.put(ConfigScope.FLASH, id, new ListenerRegistry.Entry(definition, true));
         source.sendSuccess(() -> Messages.translatable("jukebox.command.record.listener_added", id), false);
     }
 
@@ -270,13 +295,13 @@ public final class JukeboxCommand {
 
     @FunctionalInterface
     private interface ScopedCommand {
-        int run(CommandContext<CommandSourceStack> context, ListenerRegistry.Scope scope) throws CommandSyntaxException;
+        int run(CommandContext<CommandSourceStack> context, ConfigScope scope) throws CommandSyntaxException;
     }
 
     /** Runs {@code command} in the flash scope as it is, or in the scope named after it. */
     private static <T extends ArgumentBuilder<CommandSourceStack, T>> T scoped(T builder, ScopedCommand command) {
-        builder.executes(context -> command.run(context, ListenerRegistry.Scope.FLASH));
-        for (ListenerRegistry.Scope scope : ListenerRegistry.Scope.values()) {
+        builder.executes(context -> command.run(context, ConfigScope.FLASH));
+        for (ConfigScope scope : ConfigScope.values()) {
             builder.then(Commands.literal(scope.id()).executes(context -> command.run(context, scope)));
         }
         return builder;
@@ -286,7 +311,7 @@ public final class JukeboxCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> listScopes(LiteralArgumentBuilder<CommandSourceStack> list) {
         list.executes(context -> listListeners(context.getSource(), null));
         list.then(Commands.literal("merged").executes(context -> listListeners(context.getSource(), null)));
-        for (ListenerRegistry.Scope scope : ListenerRegistry.Scope.values()) {
+        for (ConfigScope scope : ConfigScope.values()) {
             list.then(Commands.literal(scope.id()).executes(context -> listListeners(context.getSource(), scope)));
         }
         return list;
@@ -294,14 +319,14 @@ public final class JukeboxCommand {
 
     /** {@code scope <id> <scope>} */
     private static RequiredArgumentBuilder<CommandSourceStack, String> moveScopes(RequiredArgumentBuilder<CommandSourceStack, String> id) {
-        for (ListenerRegistry.Scope scope : ListenerRegistry.Scope.values()) {
+        for (ConfigScope scope : ConfigScope.values()) {
             id.then(Commands.literal(scope.id()).executes(context -> moveListenerScope(context.getSource(), StringArgumentType.getString(context, "id"), scope)));
         }
         return id;
     }
 
     /** @param only the scope to list, or null for the listeners in effect */
-    private static int listListeners(CommandSourceStack source, ListenerRegistry.@Nullable Scope only) {
+    private static int listListeners(CommandSourceStack source, @Nullable ConfigScope only) {
         ListenerRegistry listeners = ServerRecorder.get().listeners();
         Map<String, ListenerRegistry.Entry> entries;
         if (only == null) {
@@ -328,7 +353,7 @@ public final class JukeboxCommand {
 
     private static int listenerInfo(CommandSourceStack source, String id) {
         ListenerRegistry listeners = ServerRecorder.get().listeners();
-        ListenerRegistry.Scope scope = listeners.scopeOf(id);
+        ConfigScope scope = listeners.scopeOf(id);
         ListenerRegistry.Entry entry = listeners.get(id);
         if (scope == null || entry == null) {
             source.sendFailure(Messages.translatable("jukebox.command.listener.unknown", id));
@@ -367,7 +392,7 @@ public final class JukeboxCommand {
         }
     }
 
-    private static int addPosition(CommandContext<CommandSourceStack> context, Vec2 rotation, ServerLevel level, ListenerRegistry.Scope scope) throws CommandSyntaxException {
+    private static int addPosition(CommandContext<CommandSourceStack> context, Vec2 rotation, ServerLevel level, ConfigScope scope) throws CommandSyntaxException {
         return addListener(
                 context.getSource(),
                 StringArgumentType.getString(context, "id"),
@@ -386,13 +411,13 @@ public final class JukeboxCommand {
      * @param entry the new entry, or null to remove it
      * @return false, after telling {@code source}, if the file could not be written
      */
-    private static boolean writeListener(CommandSourceStack source, ServerRecorder recorder, ListenerRegistry.Scope scope, String id, ListenerRegistry.@Nullable Entry entry) {
-        if (scope == ListenerRegistry.Scope.FLASH) {
+    private static boolean writeListener(CommandSourceStack source, ServerRecorder recorder, ConfigScope scope, String id, ListenerRegistry.@Nullable Entry entry) {
+        if (scope == ConfigScope.FLASH) {
             return true;
         }
         Path file = recorder.listenerFile(scope);
         try {
-            ListenerConfig.put(file, id, entry);
+            ListenerConfig.put(file, null, id, entry);
             return true;
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Could not write listener {} to {}", id, file, e);
@@ -401,7 +426,7 @@ public final class JukeboxCommand {
         }
     }
 
-    private static int addListener(CommandSourceStack source, String id, ListenerDefinition definition, ListenerRegistry.Scope scope) {
+    private static int addListener(CommandSourceStack source, String id, ListenerDefinition definition, ConfigScope scope) {
         ServerRecorder recorder = ServerRecorder.get();
         ListenerRegistry listeners = recorder.listeners();
         if (!ListenerRegistry.isValidId(id)) {
@@ -426,7 +451,7 @@ public final class JukeboxCommand {
     private static int removeListener(CommandSourceStack source, String id) {
         ServerRecorder recorder = ServerRecorder.get();
         ListenerRegistry listeners = recorder.listeners();
-        ListenerRegistry.Scope scope = listeners.scopeOf(id);
+        ConfigScope scope = listeners.scopeOf(id);
         if (scope == null) {
             source.sendFailure(Messages.translatable("jukebox.command.listener.unknown", id));
             return 0;
@@ -443,7 +468,7 @@ public final class JukeboxCommand {
     private static int setListenerEnabled(CommandSourceStack source, String id, boolean enabled) {
         ServerRecorder recorder = ServerRecorder.get();
         ListenerRegistry listeners = recorder.listeners();
-        ListenerRegistry.Scope scope = listeners.scopeOf(id);
+        ConfigScope scope = listeners.scopeOf(id);
         ListenerRegistry.Entry entry = listeners.get(id);
         if (scope == null || entry == null) {
             source.sendFailure(Messages.translatable("jukebox.command.listener.unknown", id));
@@ -466,7 +491,7 @@ public final class JukeboxCommand {
     private static int moveListener(CommandSourceStack source, String id, Vec3 pos, @Nullable Vec2 rotation) {
         ServerRecorder recorder = ServerRecorder.get();
         ListenerRegistry listeners = recorder.listeners();
-        ListenerRegistry.Scope scope = listeners.scopeOf(id);
+        ConfigScope scope = listeners.scopeOf(id);
         ListenerRegistry.Entry entry = listeners.get(id);
         if (scope == null || entry == null) {
             source.sendFailure(Messages.translatable("jukebox.command.listener.unknown", id));
@@ -489,10 +514,10 @@ public final class JukeboxCommand {
     }
 
     /** Moves the listener in effect to {@code to}, replacing one with the same id there. */
-    private static int moveListenerScope(CommandSourceStack source, String id, ListenerRegistry.Scope to) {
+    private static int moveListenerScope(CommandSourceStack source, String id, ConfigScope to) {
         ServerRecorder recorder = ServerRecorder.get();
         ListenerRegistry listeners = recorder.listeners();
-        ListenerRegistry.Scope from = listeners.scopeOf(id);
+        ConfigScope from = listeners.scopeOf(id);
         ListenerRegistry.Entry entry = listeners.get(id);
         if (from == null || entry == null) {
             source.sendFailure(Messages.translatable("jukebox.command.listener.unknown", id));
@@ -516,8 +541,8 @@ public final class JukeboxCommand {
     }
 
     /** Tells when the listener {@code id} in effect is not the one of {@code scope} that was just changed. */
-    private static void sendShadowed(CommandSourceStack source, ListenerRegistry listeners, String id, ListenerRegistry.Scope scope) {
-        ListenerRegistry.Scope effective = listeners.scopeOf(id);
+    private static void sendShadowed(CommandSourceStack source, ListenerRegistry listeners, String id, ConfigScope scope) {
+        ConfigScope effective = listeners.scopeOf(id);
         if (effective != null && effective != scope) {
             source.sendSuccess(() -> Messages.translatable("jukebox.command.listener.effective", id, effective.id()).withStyle(ChatFormatting.YELLOW), false);
         }

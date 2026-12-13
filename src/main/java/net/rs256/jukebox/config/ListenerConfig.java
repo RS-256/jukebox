@@ -3,8 +3,6 @@ package net.rs256.jukebox.config;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import net.rs256.jukebox.JukeboxMod;
 import net.rs256.jukebox.listener.ListenerDefinition;
@@ -12,9 +10,6 @@ import net.rs256.jukebox.listener.ListenerRegistry;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,21 +34,12 @@ public final class ListenerConfig {
     }
 
     /**
-     * The listeners of {@code file}, in the order written; a wrong one is left out with a warning in the log.
-     * Nothing from a file that is missing, cannot be read, or has another {@code version}.
+     * The listeners of {@code file} as in the cache of {@link ConfigStore}, in the order written; a wrong one is left
+     * out with a warning in the log. Nothing from a file that is missing, cannot be read, or has another {@code version}.
      */
     public static Map<String, ListenerRegistry.Entry> read(Path file) {
         Map<String, ListenerRegistry.Entry> entries = new LinkedHashMap<>();
-        if (!Files.exists(file)) {
-            return entries;
-        }
-        JsonElement root;
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            root = JsonParser.parseReader(reader);
-        } catch (IOException | JsonParseException e) {
-            JukeboxMod.LOGGER.error("Could not read the listeners of {}", file, e);
-            return entries;
-        }
+        JsonElement root = ConfigStore.file(file);
         JsonElement listeners = listeners(root);
         if (listeners == null) {
             return entries;
@@ -197,53 +183,20 @@ public final class ListenerConfig {
     }
 
     /**
-     * Sets {@code recording.listeners.<id>} of {@code file} to {@code entry}, or removes it when null. A missing file
-     * is made with {@code version} only.
+     * Sets {@code recording.listeners.<id>} of {@code file} to {@code entry}, or removes it when null, through
+     * {@link ConfigStore#edit}.
+     * @param identity written into the file when it is made, or null
      * @throws IOException if the file cannot be read or written, is not a config of this version, or
      *                     {@code recording} or {@code recording.listeners} is not an object
      */
-    public static void put(Path file, String id, ListenerRegistry.@Nullable Entry entry) throws IOException {
-        JsonObject root;
-        if (Files.exists(file)) {
-            JsonElement element;
-            try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                element = JsonParser.parseReader(reader);
-            } catch (JsonParseException e) {
-                throw new IOException("not valid JSON: " + e.getMessage(), e);
+    public static void put(Path file, @Nullable String identity, String id, ListenerRegistry.@Nullable Entry entry) throws IOException {
+        ConfigStore.edit(file, identity, root -> {
+            JsonObject listeners = ConfigStore.object(root, "recording", "listeners");
+            if (entry == null) {
+                listeners.remove(id);
+            } else {
+                listeners.add(id, toJson(entry));
             }
-            if (!(element instanceof JsonObject object)) {
-                throw new IOException("not a JSON object");
-            }
-            JsonElement version = object.get("version");
-            if (version != null && !version.isJsonNull() && !(version instanceof JsonPrimitive primitive && primitive.isNumber() && primitive.getAsDouble() == JukeboxConfig.VERSION)) {
-                throw new IOException("version " + version + " is not supported");
-            }
-            root = object;
-        } else {
-            root = new JsonObject();
-            root.addProperty("version", JukeboxConfig.VERSION);
-        }
-        JsonObject recording = child(root, "recording", "recording");
-        JsonObject listeners = child(recording, "listeners", "recording.listeners");
-        if (entry == null) {
-            listeners.remove(id);
-        } else {
-            listeners.add(id, toJson(entry));
-        }
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, ConfigStore.GSON.toJson(root) + "\n", StandardCharsets.UTF_8);
-    }
-
-    private static JsonObject child(JsonObject parent, String key, String path) throws IOException {
-        JsonElement child = parent.get(key);
-        if (child == null || child.isJsonNull()) {
-            JsonObject created = new JsonObject();
-            parent.add(key, created);
-            return created;
-        }
-        if (child instanceof JsonObject object) {
-            return object;
-        }
-        throw new IOException(path + " is not an object");
+        });
     }
 }

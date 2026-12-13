@@ -1,5 +1,6 @@
 package net.rs256.jukebox.server;
 
+import com.google.gson.JsonElement;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.SharedConstants;
@@ -12,6 +13,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.LevelResource;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.config.ConfigLayers;
+import net.rs256.jukebox.config.ConfigScope;
 import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.config.JukeboxConfig;
 import net.rs256.jukebox.config.ListenerConfig;
@@ -42,8 +45,9 @@ import java.util.stream.Stream;
 /**
  * Starts and ends server recordings. A recording streams into {@code <discDir>/.<name>.recording/}
  * and becomes {@code <discDir>/<name>.disc} on {@link #stop()}. One recording at a time per server.
- * The config is the global one with {@code world/<level id>.json} over it, read when the server starts;
- * {@code discDir} is its {@code storage.discDir} in the world directory, and the rest is taken when a recording starts.
+ * The config is the global one with {@code world/<level id>.json} and the flash values over it, both files read again
+ * when the server starts; {@code discDir} is its {@code storage.discDir} in the world directory. A recording takes the
+ * config when it starts, and the flash values it took are dropped when it ends.
  * Listeners of the global and world configs are read when the server starts; flash ones are dropped when the next
  * recording ends, whether saved, canceled or failed.
  */
@@ -61,24 +65,23 @@ public final class ServerRecorder {
     /**
      * @param playerNames last seen name of every player a listener found
      * @param config      as it was when the recording started
+     * @param flash       the flash config values it took, see {@link ConfigLayers#consumeFlash}
      */
-    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started, JukeboxConfig config) {
+    private record Recording(String name, Path recordingDir, Path disc, DiscWriter writer, TickClock clock, PacketRecorder packetRecorder, ListenerSampler listenerSampler, Map<UUID, String> playerNames, Instant started, JukeboxConfig config, Map<String, JsonElement> flash) {
     }
 
     private final MinecraftServer server;
-    private final JukeboxConfig config;
     private final Path localFile;
-    private final Path discDir;
+    private final ConfigLayers layers;
     private final ListenerRegistry listeners = new ListenerRegistry();
     private @Nullable Recording recording;
 
     private ServerRecorder(MinecraftServer server) {
         this.server = server;
         this.localFile = ConfigStore.worldFile(ConfigStore.levelId(server));
-        this.config = ConfigStore.loadLocal(ConfigStore.global(), this.localFile);
-        this.discDir = server.getWorldPath(LevelResource.ROOT).resolve(this.config.storage().discDir()).normalize();
-        this.listeners.load(ListenerRegistry.Scope.GLOBAL, ListenerConfig.read(ConfigStore.globalFile()));
-        this.listeners.load(ListenerRegistry.Scope.LOCAL, ListenerConfig.read(this.localFile));
+        this.layers = new ConfigLayers(this.localFile, null);
+        this.layers.reload();
+        this.loadListeners();
     }
 
     public static void register() {
@@ -104,16 +107,40 @@ public final class ServerRecorder {
         return instance;
     }
 
-    /** The global config with the one of this world over it. */
+    /** The global config with the one of this world and the flash values over it. */
     public JukeboxConfig config() {
-        return this.config;
+        return this.layers.effective();
+    }
+
+    public ConfigLayers configLayers() {
+        return this.layers;
+    }
+
+    /**
+     * Reads the global and the world config again, listeners included; flash ones stay.
+     * @return the number of warnings, see {@link ConfigLayers#reload}
+     */
+    public int reloadConfig() {
+        int problems = this.layers.reload();
+        this.loadListeners();
+        return problems;
+    }
+
+    private void loadListeners() {
+        this.listeners.load(ConfigScope.GLOBAL, ListenerConfig.read(ConfigStore.globalFile()));
+        this.listeners.load(ConfigScope.LOCAL, ListenerConfig.read(this.localFile));
+    }
+
+    /** {@code storage.discDir} of {@link #config()} in the world directory */
+    private Path discDir() {
+        return this.server.getWorldPath(LevelResource.ROOT).resolve(this.config().storage().discDir()).normalize();
     }
 
     /**
      * The file that keeps the listeners of {@code scope}.
-     * @throws IllegalArgumentException for {@link ListenerRegistry.Scope#FLASH}, which has none
+     * @throws IllegalArgumentException for {@link ConfigScope#FLASH}, which has none
      */
-    public Path listenerFile(ListenerRegistry.Scope scope) {
+    public Path listenerFile(ConfigScope scope) {
         return switch (scope) {
             case GLOBAL -> ConfigStore.globalFile();
             case LOCAL -> this.localFile;
@@ -184,10 +211,11 @@ public final class ServerRecorder {
 
     /** The {@code <name>} of every {@code <name><extension>} file in the disc directory, sorted. */
     public List<String> discNames(String extension) throws IOException {
-        if (!Files.isDirectory(this.discDir)) {
+        Path discDir = this.discDir();
+        if (!Files.isDirectory(discDir)) {
             return List.of();
         }
-        try (Stream<Path> files = Files.list(this.discDir)) {
+        try (Stream<Path> files = Files.list(discDir)) {
             return files
                     .map(file -> file.getFileName().toString())
                     .filter(file -> file.length() > extension.length() && file.endsWith(extension))
@@ -242,8 +270,9 @@ public final class ServerRecorder {
         TickClock clock = new TickClock(this.server.tickRateManager());
         writer.beginTick(clock.tick());
         writer.add(clock.initialEvent());
-        JukeboxConfig config = this.config;
-        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(config.recording().listenerUpdate()), new HashMap<>(), started, config);
+        Map<String, JsonElement> flash = this.layers.flash();
+        JukeboxConfig config = this.config();
+        this.recording = new Recording(name, recordingDir, disc, writer, clock, new PacketRecorder(writer), new ListenerSampler(config.recording().listenerUpdate()), new HashMap<>(), started, config, flash);
         JukeboxMod.LOGGER.info("Started recording {}", name);
         return new Status(name, started, clock.tick());
     }
@@ -258,6 +287,7 @@ public final class ServerRecorder {
         recording.packetRecorder().flush();
         this.sampleListeners(recording);
         this.listeners.clearFlash();
+        this.layers.consumeFlash(recording.flash());
         recording.writer().endTick();
         Header header = recording.writer().finish(recording.clock().tick(), headerListeners(recording));
         DiscContainer.pack(recording.recordingDir(), header, recording.disc(), recording.config().storage().codec());
@@ -274,6 +304,7 @@ public final class ServerRecorder {
     public String cancel() throws IOException {
         Recording recording = this.take();
         this.listeners.clearFlash();
+        this.layers.consumeFlash(recording.flash());
         recording.writer().close();
         DiscContainer.deleteRecording(recording.recordingDir());
         JukeboxMod.LOGGER.info("Cancelled recording {}", recording.name());
@@ -304,6 +335,7 @@ public final class ServerRecorder {
             }
         } catch (IOException | RuntimeException e) {
             JukeboxMod.LOGGER.error("Recording {} failed; its .recording/ is left as it is", this.recording.name(), e);
+            this.layers.consumeFlash(this.recording.flash());
             this.recording = null;
             this.listeners.clearFlash();
             try {
@@ -369,15 +401,16 @@ public final class ServerRecorder {
         return recording;
     }
 
-    /** Rejects names that would leave {@link #discDir} or are not valid file names on this system. */
+    /** Rejects names that would leave {@link #discDir()} or are not valid file names on this system. */
     private Path resolveInDiscDir(String fileName, String name) {
+        Path discDir = this.discDir();
         Path path;
         try {
-            path = this.discDir.resolve(fileName).normalize();
+            path = discDir.resolve(fileName).normalize();
         } catch (InvalidPathException e) {
             throw new IllegalArgumentException("invalid name: " + name, e);
         }
-        if (name.isEmpty() || !this.discDir.equals(path.getParent())) {
+        if (name.isEmpty() || !discDir.equals(path.getParent())) {
             throw new IllegalArgumentException("invalid name: " + name);
         }
         return path;

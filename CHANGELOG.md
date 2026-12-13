@@ -9,18 +9,25 @@
   - `export.outputDir`: where exports are written, relative to `.minecraft`. Default: `jukebox/exports`.
   - `storage.discDir`: where discs are recorded, relative to the world, and also looked up from `.minecraft` for exports. Default: `jukebox/discs`.
   - `storage.codec`: `deflate` or `raw`, for the discs written by recording and `convert`. Default: `deflate`.
-- Local configs over the global one, with the same keys; a key left out keeps the global value. Only listener commands write them.
+- Local configs over the global one, with the same keys; a key left out keeps the global value. Only the `config` and listener commands write them.
   - `config/jukebox/world/<world>.json`: for recording in that world (`<world>` is its save directory name, `level-name` on a dedicated server), read when it starts, and for exporting while playing it in singleplayer.
   - `config/jukebox/server/<address>.json`: for exporting while connected to that server, read on joining. `<address>` is the address in the server list in lower case; when it has characters other than `a-z`, `0-9`, `.`, `_` and `-`, those become `_` and 8 hex digits of its SHA-1 are added, like `play.example.com_25565-55c60581`.
 - `recording.listeners` in the global and world configs: listeners by id that stay, like `"stage": {"type": "pos", "dimension": "minecraft:overworld", "pos": [0.5, 65.0, 0.5], "rot": [0.0, 0.0]}` or `"rs256": {"type": "player", "uuid": "<uuid>"}`; `"enabled": false` disables one. They are read when the server starts. With the same id, the world one wins over the global one, and a flash one (added by command without a scope, or the player who starts a recording) wins over both.
 - `/jukebox listener add <id> player <target> [global|local|flash]` / `add <id> pos <pos> [<rotation> [<dimension>]] [global|local|flash]`: `global` and `local` write the listener to the global or world config; without a scope it is flash as before.
 - `/jukebox listener scope <id> <global|local|flash>`: moves a listener to another scope, replacing one with the same id there.
 - `/jukebox listener list [merged|global|local|flash]`: lists the listeners in effect, or those of one scope, with their scope.
+- `/jukebox config` and `/cjukebox config`: the config of the server (global, world, flash) and of the client (global, world or server, flash).
+  - `set [global|local|flash] <key> <value>`: without a scope the value is flash: kept only until the next recording (server) or export (client) ends. A value set during a recording is kept for the one after. Values that do not fit the key are refused. `export.volumes.<category>` sets one category.
+  - `reset [global|local|flash] <key>`: removes the key from that scope, so the one under it is used.
+  - `save <global|local>`: moves the flash values into that file.
+  - `show [merged|global|local|flash]` / `get <key>`: the values in effect and where they come from, or those of one scope.
+  - `reload`: reads the files again.
 
 ### Changed
 
 - `/jukebox listener remove` / `enable` / `disable` / `move` act on the listener in effect and write the change to its config. Removing one shows when a listener of a lower scope with the same id takes its place.
 - Only flash listeners are dropped when a recording ends.
+- The server reads the global and world configs again when it starts; `storage.discDir` is taken when it is needed rather than when the server starts.
 
 ## v0.2.0 - 2026-12-05
 

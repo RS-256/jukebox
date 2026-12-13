@@ -4,44 +4,52 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
+import net.rs256.jukebox.config.ConfigLayers;
 import net.rs256.jukebox.config.ConfigStore;
 import net.rs256.jukebox.config.JukeboxConfig;
-import org.jspecify.annotations.Nullable;
+
+import java.nio.file.Path;
 
 /**
- * The config of the client: the global one with the local one of where it is connected over it, read on joining.
- * In singleplayer that is {@code world/<level id>.json}, the same file the integrated server reads; on a server it is
- * {@code server/<address>.json} with the address from the server list. Out of a world it is the global one.
+ * The config of the client: the global one, the local one of where it is connected over it, and the flash values of
+ * {@code /cjukebox config set} over both, which the next export uses up. In singleplayer the local one is
+ * {@code world/<level id>.json}, the same file the integrated server reads; on a server it is
+ * {@code server/<address>.json} with the address from the server list, read again on joining. Out of a world there
+ * is no local one.
  */
 public final class ClientConfig {
-    private static volatile @Nullable JukeboxConfig current;
+    private static final ConfigLayers LAYERS = new ConfigLayers(null, null);
 
     private ClientConfig() {
     }
 
     public static void register() {
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> current = load(minecraft));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> current = null);
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> join(minecraft));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> LAYERS.setLocal(null, null));
     }
 
     public static JukeboxConfig current() {
-        JukeboxConfig config = current;
-        if (config == null) {
-            return ConfigStore.global();
-        }
-        return config;
+        return LAYERS.effective();
     }
 
-    private static JukeboxConfig load(Minecraft minecraft) {
-        JukeboxConfig global = ConfigStore.global();
+    public static ConfigLayers layers() {
+        return LAYERS;
+    }
+
+    private static void join(Minecraft minecraft) {
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (server != null) {
-            return ConfigStore.loadLocal(global, ConfigStore.worldFile(ConfigStore.levelId(server)));
+            // the integrated server has just read it
+            LAYERS.setLocal(ConfigStore.worldFile(ConfigStore.levelId(server)), null);
+            return;
         }
         ServerData data = minecraft.getCurrentServer();
         if (data != null) {
-            return ConfigStore.loadLocal(global, ConfigStore.serverFile(data.ip));
+            Path file = ConfigStore.serverFile(data.ip);
+            LAYERS.setLocal(file, data.ip);
+            ConfigStore.reload(file);
+        } else {
+            LAYERS.setLocal(null, null);
         }
-        return global;
     }
 }

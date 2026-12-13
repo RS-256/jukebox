@@ -26,12 +26,15 @@ public final class ExportJob {
 
     private final RenderScheduler scheduler;
     private final Path wav;
+    /** run once when it ends, however it ends */
+    private final Runnable onEnd;
     private final long started = System.nanoTime();
     private long lastProgress;
 
-    private ExportJob(RenderScheduler scheduler, Path wav) {
+    private ExportJob(RenderScheduler scheduler, Path wav, Runnable onEnd) {
         this.scheduler = scheduler;
         this.wav = wav;
+        this.onEnd = onEnd;
     }
 
     public static void register() {
@@ -51,12 +54,15 @@ public final class ExportJob {
         return running != null;
     }
 
-    /** @throws IllegalStateException if an export is running */
-    public static void start(RenderScheduler scheduler, Path wav) {
+    /**
+     * @param onEnd run once when the export ends, whether written, failed or stopped by closing the game
+     * @throws IllegalStateException if an export is running
+     */
+    public static void start(RenderScheduler scheduler, Path wav, Runnable onEnd) {
         if (running != null) {
             throw new IllegalStateException("already exporting " + running.wav.getFileName());
         }
-        running = new ExportJob(scheduler, wav);
+        running = new ExportJob(scheduler, wav, onEnd);
     }
 
     private void tick(Minecraft minecraft) {
@@ -82,6 +88,7 @@ public final class ExportJob {
 
     private void finish(Minecraft minecraft) {
         running = null;
+        this.onEnd.run();
         try {
             this.scheduler.close();
         } catch (IOException | RuntimeException e) {
@@ -99,6 +106,7 @@ public final class ExportJob {
     /** Throws the half-written wav away; the sound engine goes back to the speakers. */
     private void fail(Exception e) {
         running = null;
+        this.onEnd.run();
         try {
             this.scheduler.close();
         } catch (IOException | RuntimeException closeFailure) {

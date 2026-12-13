@@ -1,5 +1,6 @@
 package net.rs256.jukebox.command;
 
+import com.google.gson.JsonElement;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
@@ -12,12 +13,15 @@ import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
 import net.rs256.jukebox.JukeboxMod;
+import net.rs256.jukebox.client.ClientConfig;
 import net.rs256.jukebox.client.ClientDiscs;
 import net.rs256.jukebox.client.ExportJob;
 import net.rs256.jukebox.client.LoopbackHost;
 import net.rs256.jukebox.client.RenderScheduler;
+import net.rs256.jukebox.config.ConfigLayers;
 import net.rs256.jukebox.config.JukeboxConfig;
 import net.rs256.jukebox.disc.DiscContainer;
 import net.rs256.jukebox.disc.Header;
@@ -71,6 +75,28 @@ public final class JukeboxClientCommand {
         return builder.buildFuture();
     };
 
+    private static final ConfigCommand.Side<FabricClientCommandSource> CONFIG = new ConfigCommand.Side<>() {
+        @Override
+        public ConfigLayers layers(FabricClientCommandSource source) {
+            return ClientConfig.layers();
+        }
+
+        @Override
+        public int reload(FabricClientCommandSource source) {
+            return ClientConfig.layers().reload();
+        }
+
+        @Override
+        public void feedback(FabricClientCommandSource source, Component message) {
+            source.sendFeedback(message);
+        }
+
+        @Override
+        public void failure(FabricClientCommandSource source, Component message) {
+            source.sendError(message);
+        }
+    };
+
     private JukeboxClientCommand() {
     }
 
@@ -104,6 +130,7 @@ public final class JukeboxClientCommand {
                                 .then(disc)
                         )
                 )
+                .then(ConfigCommand.tree(CONFIG))
         );
     }
 
@@ -205,7 +232,8 @@ public final class JukeboxClientCommand {
             source.sendError(Messages.translatable("jukebox.export.failed", wav.getFileName().toString(), String.valueOf(e.getMessage())));
             return 0;
         }
-        ExportJob.start(scheduler, wav);
+        Map<String, JsonElement> flash = ClientConfig.layers().flash();
+        ExportJob.start(scheduler, wav, () -> ClientConfig.layers().consumeFlash(flash));
         source.sendFeedback(Messages.translatable(
                 "jukebox.command.export.started",
                 name,
